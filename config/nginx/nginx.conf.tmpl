@@ -32,6 +32,14 @@ http {
     include conf.d/logging.conf;
 
     include conf.d/monitoring-acl.conf;
+{{- if ne .Env.PHP_METRICS_ENABLED "false" }}
+
+    # /php-metrics, whoever asks: one key for every client, so the cap is on the
+    # endpoint, not per scraper. 2 a second with a burst of 5 leaves room for a pair of
+    # Prometheus replicas and a manual curl; a client in a loop gets 429 from nginx and
+    # never reaches PHP.
+    limit_req_zone "php-metrics" zone=php_metrics:64k rate=2r/s;
+{{- end }}
 
 {{- if ne .Env.NGINX_REAL_IP_ENABLED "false" }}
     include conf.d/proxy.conf;
@@ -159,6 +167,25 @@ http {
 
         fastcgi_pass unix:/app/var/run/php-fpm/php-fpm.sock;
       }
+{{- if ne .Env.PHP_METRICS_ENABLED "false" }}
+
+      # OPcache and APCu metrics, from the dedicated "monitoring" php-fpm pool: a scrape
+      # never takes a worker from the application.
+      location = /php-metrics {
+        access_log off;
+        if ($monitoring_forbidden) { return 403; }
+
+        limit_req zone=php_metrics burst=5 nodelay;
+        limit_req_status 429;
+        limit_req_log_level warn;
+
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /usr/local/lib/base-php/php-metrics.php;
+        fastcgi_param SCRIPT_NAME /php-metrics;
+
+        fastcgi_pass unix:/app/var/run/php-fpm/monitoring.sock;
+      }
+{{- end }}
 
       # This server exposes monitoring endpoints and nothing else. Without this
       # catch-all every other path fell through to the static handler on the

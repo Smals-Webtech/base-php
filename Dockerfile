@@ -71,6 +71,7 @@ USER root
 
 COPY config/ /rootfs/opt/config
 COPY bin/ /rootfs/usr/local/bin
+COPY lib/ /rootfs/usr/local/lib/base-php
 
 # /opt/config/nginx/http.d ships empty: it is a mount point for the operator's
 # own http-level templates, and a mount into a directory that exists creates no
@@ -186,6 +187,9 @@ RUN --mount=type=bind,from=ca-bundle,source=/ca-bundle.pem,target=/etc/ssl/certs
 COPY --from=builder --chmod=775 --chown=1001:0 /rootfs/opt/ /opt/
 COPY --from=builder --chmod=775 --chown=1001:0 /rootfs/app/ /app/
 COPY --from=builder --chmod=755 --chown=root:root /rootfs/usr/local/bin/ /usr/local/bin/
+# The /php-metrics script (the "monitoring" php-fpm pool): root's and read-only, outside
+# the application's tree. The cli images run no php-fpm and do not get it.
+COPY --from=builder --chmod=755 --chown=root:root /rootfs/usr/local/lib/base-php/ /usr/local/lib/base-php/
 
 # The ini directives this image can be asked about, enumerated from PHP itself
 # rather than written by hand -- see bin/update-ini-directives for why the list
