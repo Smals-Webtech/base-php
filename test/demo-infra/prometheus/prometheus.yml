@@ -2,6 +2,35 @@ global:
   scrape_interval: 15s
 
 scrape_configs:
+  # /php-metrics on the monitoring port of the base-php containers that carry the
+  # php-metrics-scrape label: OPcache and APCu, from the php-fpm pool "monitoring".
+  # The containers keep prometheus-scrape for their main metrics; this is a second
+  # target on the same container, hence a job and a label of its own.
+  - job_name: 'php-metrics'
+    scrape_interval: 15s
+    metrics_path: /php-metrics
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+    relabel_configs:
+      - source_labels: [__meta_docker_container_label_php_metrics_scrape]
+        regex: true
+        action: keep
+      - source_labels: [__meta_docker_container_label_prometheus_labels_pod]
+        target_label: pod
+        action: replace
+      - source_labels: [__meta_docker_container_name]
+        regex: '/(.*)'
+        target_label: container
+        replacement: '$1'
+        action: replace
+      # One target per container, on the monitoring port, whatever ports it exposes.
+      - source_labels: [__meta_docker_network_ip, __meta_docker_container_label_php_metrics_port]
+        separator: ';'
+        regex: '(.+);(\d+)'
+        target_label: __address__
+        replacement: '$1:$2'
+        action: replace
+
   - job_name: 'autodiscover'
     scrape_interval: 10s
     docker_sd_configs:

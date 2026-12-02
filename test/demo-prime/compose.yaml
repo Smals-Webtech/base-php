@@ -36,6 +36,9 @@ services:
       - traefik.http.services.apache.loadbalancer.server.port=9000
       - prometheus-scrape=false
       - prometheus.labels.pod=prime
+      # OPcache and APCu, from /php-metrics (job php-metrics in demo-infra).
+      - php-metrics-scrape=true
+      - php-metrics-port=9090
     mem_limit: 512m
     read_only: true
 
