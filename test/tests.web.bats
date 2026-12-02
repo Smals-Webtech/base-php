@@ -349,6 +349,93 @@ php_metrics() {
 # A client scraping in a loop is answered 429 by nginx and never reaches PHP: the
 # cost of the endpoint has a ceiling whatever the rate. Apache has no equivalent;
 # there the one-process pool is the ceiling.
+# The size of the application pool, so that its saturation (phpfpm_active_processes from
+# /status?openmetrics) has something to be divided by. memory_limit is the one the
+# application pool uses, not the 32M the monitoring pool runs with.
+@test "[$TEST_FILE] /php-metrics reports the size of the application pool" {
+  local -r name="${BATS_WEB_CONTAINER}-poolsize"
+  local monitoring
+
+  web_container_start "${name}" --env PHP_FPM_PM_MAX_CHILDREN=7 --env PHP_MEMORY_LIMIT=256M >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run php_metrics "${monitoring}"
+  assert_success
+  assert_line 'php_fpm_pool_info{pool="www",pm="ondemand"} 1'
+  assert_line 'php_fpm_pool_max_children{pool="www"} 7'
+  assert_line 'php_fpm_pool_memory_limit_bytes{pool="www"} 268435456'
+  assert_line 'php_fpm_pool_up{pool="www"} 1'
+  assert_line --regexp '^php_fpm_pool_idle_processes\{pool="www"\} [1-9][0-9]*$'
+}
+
+# A pool a child image adds, one per site or instance, is found on its own, with its own
+# size, memory_limit and load.
+@test "[$TEST_FILE] /php-metrics finds and reports every php-fpm pool" {
+  local -r name="${BATS_WEB_CONTAINER}-pools"
+  local monitoring
+
+  web_container_start "${name}" \
+    --volume "${BATS_TEST_DIRNAME%/}/fixtures/extra-pool.conf.tmpl:/opt/config/php/php-fpm.d/extra.conf.tmpl:ro" >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run php_metrics "${monitoring}"
+  assert_success
+  assert_line 'php_fpm_pool_up{pool="www"} 1'
+  assert_line 'php_fpm_pool_info{pool="extra",pm="static"} 1'
+  assert_line 'php_fpm_pool_max_children{pool="extra"} 2'
+  assert_line 'php_fpm_pool_memory_limit_bytes{pool="extra"} 100663296'
+  assert_line 'php_fpm_pool_up{pool="extra"} 1'
+  assert_line 'php_fpm_pool_total_processes{pool="extra"} 2'
+  refute_line --partial 'pool="monitoring"'
+}
+
+# A saturated pool queues its own status request: it is reported down after 250 ms, and
+# the rest of the scrape (the other pools, the caches, the cgroup) is not held up.
+@test "[$TEST_FILE] /php-metrics reports a saturated pool without waiting on it" {
+  local -r name="${BATS_WEB_CONTAINER}-busypool"
+  local port monitoring
+
+  port="$(web_container_start "${name}" --env PHP_FPM_PM_MAX_CHILDREN=1)"
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+  web_put "${name}" busy.php <<<'<?php sleep(8); echo "done";'
+
+  curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:${port}/busy.php" &
+  sleep 1
+
+  run php_metrics "${monitoring}" 2
+  assert_success
+  assert_line 'php_fpm_pool_up{pool="www"} 0'
+  assert_line "php_opcache_enabled 1"
+  wait
+}
+
+# The container's own CPU and memory accounting, read from cgroup v2: the limits given
+# to the container come back, and the shared memory of the caches is a type of its own.
+@test "[$TEST_FILE] /php-metrics reports the container's CPU and memory from its cgroup" {
+  local -r name="${BATS_WEB_CONTAINER}-cgroup"
+  local monitoring
+
+  web_container_start "${name}" --cpus 0.5 --memory 256m >/dev/null
+  ${BATS_CONTAINER_ENGINE} exec "${name}" test -f /sys/fs/cgroup/cgroup.controllers || skip "cgroup v1 host"
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run php_metrics "${monitoring}"
+  assert_success
+  assert_line 'cgroup_cpu_limit_cores 0.5'
+  assert_line 'cgroup_memory_limit_bytes 268435456'
+  assert_line --regexp '^cgroup_cpu_throttled_periods_total [0-9]+$'
+  assert_line --regexp '^cgroup_memory_usage_bytes [1-9][0-9]*$'
+  assert_line --regexp '^cgroup_memory_stat_bytes\{type="shmem"\} [0-9]+$'
+}
+
+# php-fpm's own Prometheus output, which the pool metrics come from: no exporter needed.
+@test "[$TEST_FILE] /status?openmetrics serves the pool metrics of php-fpm" {
+  run curl --silent --fail --max-time 20 "http://127.0.0.1:${BATS_MONITORING_PORT}/status?openmetrics"
+  assert_success
+  assert_line "phpfpm_up 1"
+  assert_line --regexp '^phpfpm_active_processes [0-9]+$'
+}
+
 # A container of its own: the burst would answer 429 to the other tests, which run in
 # parallel against the shared one.
 @test "[$TEST_FILE] nginx caps the rate of /php-metrics" {

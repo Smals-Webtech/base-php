@@ -272,4 +272,258 @@ if (is_array($info) && is_array($sma)) {
     );
 }
 
+// The php-fpm pools, as rendered at start-up in /opt/etc/php/php-fpm.d: "www" and any a
+// child image adds, one per instance or per site, whatever their number. Read as plain
+// lines (the pool files are ini-like, not ini: a quoted access.format breaks the ini
+// parser), the monitoring pool itself left out.
+$pools = [];
+$pool = null;
+$poolFiles = glob('/opt/etc/php/php-fpm.d/*.conf');
+foreach ($poolFiles === false ? [] : $poolFiles as $file) {
+    $poolLines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    foreach ($poolLines === false ? [] : $poolLines as $line) {
+        $line = trim($line);
+        if ($line === '' || $line[0] === ';' || $line[0] === '#') {
+            continue;
+        }
+        if (preg_match('/^\[(.+)\]$/', $line, $match) === 1) {
+            $pool = in_array($match[1], ['global', 'monitoring'], true) ? null : $match[1];
+            if ($pool !== null) {
+                $pools[$pool] ??= [];
+            }
+            continue;
+        }
+        $pair = explode('=', $line, 2);
+        if ($pool !== null && count($pair) === 2) {
+            $pools[$pool][trim($pair[0])] = trim(trim($pair[1]), '"');
+        }
+    }
+}
+
+/**
+ * The status page of a pool, as JSON, through its own socket: a minimal FastCGI client.
+ * php-fpm answers it in C from its scoreboard, without running PHP, but it is a worker
+ * of that pool that answers. A saturated pool queues the request behind its own: the
+ * short timeout keeps the scrape, and the other pools, from waiting on it.
+ *
+ * @return array<string, mixed>|null
+ */
+$status = static function (string $listen, string $path): ?array {
+    $address = str_starts_with($listen, '/') ? 'unix://' . $listen
+        : 'tcp://' . (str_contains($listen, ':') ? $listen : '127.0.0.1:' . $listen);
+    $socket = @stream_socket_client($address, $errno, $error, 0.25);
+    if ($socket === false) {
+        return null;
+    }
+    stream_set_timeout($socket, 0, 250000);
+
+    $record = static fn (int $type, string $content): string
+        => pack('CCnnCx', 1, $type, 1, strlen($content), 0) . $content;
+    $pair = static function (string $name, string $value): string {
+        $length = static fn (string $text): string => strlen($text) < 128
+            ? chr(strlen($text)) : pack('N', strlen($text) | 0x80000000);
+        return $length($name) . $length($value) . $name . $value;
+    };
+    $params = '';
+    foreach (
+        [
+            'SCRIPT_NAME' => $path,
+            'SCRIPT_FILENAME' => $path,
+            'REQUEST_URI' => $path . '?json',
+            'QUERY_STRING' => 'json',
+            'REQUEST_METHOD' => 'GET',
+            'SERVER_PROTOCOL' => 'HTTP/1.1',
+            'GATEWAY_INTERFACE' => 'CGI/1.1',
+        ] as $name => $value
+    ) {
+        $params .= $pair($name, $value);
+    }
+    // BEGIN_REQUEST (role responder), PARAMS, an empty PARAMS, an empty STDIN.
+    fwrite($socket, $record(1, pack('nCx5', 1, 0)) . $record(4, $params) . $record(4, '') . $record(5, ''));
+
+    $stdout = '';
+    while (!feof($socket)) {
+        $header = fread($socket, 8);
+        if ($header === false || strlen($header) < 8) {
+            break;
+        }
+        $fields = unpack('Cversion/Ctype/nid/nlength/Cpadding', $header);
+        if ($fields === false) {
+            break;
+        }
+        $content = $fields['length'] > 0 ? (string) fread($socket, $fields['length']) : '';
+        if ($fields['padding'] > 0) {
+            fread($socket, $fields['padding']);
+        }
+        if ($fields['type'] === 6) {
+            $stdout .= $content;
+        } elseif ($fields['type'] === 3) {
+            break;
+        }
+    }
+    $timedOut = stream_get_meta_data($socket)['timed_out'];
+    fclose($socket);
+    if ($timedOut) {
+        return null;
+    }
+    $body = explode("\r\n\r\n", $stdout, 2)[1] ?? '';
+    $decoded = json_decode($body, true);
+    return is_array($decoded) ? $decoded : null;
+};
+
+// memory_limit as php.ini and the image's ini files set it: what a pool's workers run
+// with unless the pool sets its own. This pool overrides its own, which ini_get() reads.
+$configured = get_cfg_var('memory_limit');
+$defaultMemoryLimit = is_string($configured) ? $configured : '';
+
+foreach ($pools as $name => $settings) {
+    $labels = ['pool' => $name];
+    $metric('php_fpm_pool_info', 'gauge', 'A php-fpm pool and its process manager, always 1.', 1, $labels + [
+        'pm' => $settings['pm'] ?? 'dynamic',
+    ]);
+    if (isset($settings['pm.max_children'])) {
+        $metric(
+            'php_fpm_pool_max_children',
+            'gauge',
+            'pm.max_children of the pool.',
+            (int) $settings['pm.max_children'],
+            $labels,
+        );
+    }
+    $memoryLimit = $settings['php_admin_value[memory_limit]']
+        ?? $settings['php_value[memory_limit]']
+        ?? $defaultMemoryLimit;
+    if ($memoryLimit !== '') {
+        $metric(
+            'php_fpm_pool_memory_limit_bytes',
+            'gauge',
+            'memory_limit the workers of the pool run with (-1: none).',
+            ini_parse_quantity($memoryLimit),
+            $labels,
+        );
+    }
+
+    $load = isset($settings['listen'], $settings['pm.status_path'])
+        ? $status($settings['listen'], $settings['pm.status_path']) : null;
+    $metric(
+        'php_fpm_pool_up',
+        'gauge',
+        'Whether its status page answered within 250 ms (0: saturated, down, or no pm.status_path).',
+        $load !== null,
+        $labels,
+    );
+    if ($load === null) {
+        continue;
+    }
+    // The status request is served by a worker of the pool, which counts itself as
+    // active: given back to idle, as the php-fpm exporters do.
+    $load['active processes'] = max(0, (int) $load['active processes'] - 1);
+    $load['idle processes'] = (int) $load['idle processes'] + 1;
+    foreach (
+        [
+            ['active processes', 'php_fpm_pool_active_processes', 'gauge', 'Workers serving a request.'],
+            ['idle processes', 'php_fpm_pool_idle_processes', 'gauge', 'Workers waiting for a request.'],
+            ['total processes', 'php_fpm_pool_total_processes', 'gauge', 'Workers, active and idle.'],
+            ['max active processes', 'php_fpm_pool_max_active_processes', 'gauge', 'Most workers active at once.'],
+            ['listen queue', 'php_fpm_pool_listen_queue', 'gauge', 'Requests waiting for a free worker.'],
+            ['max listen queue', 'php_fpm_pool_max_listen_queue', 'gauge', 'Most requests waiting at once.'],
+            ['accepted conn', 'php_fpm_pool_accepted_connections_total', 'counter', 'Requests the pool accepted.'],
+            ['max children reached', 'php_fpm_pool_max_children_reached_total', 'counter', 'Times all were busy.'],
+            ['slow requests', 'php_fpm_pool_slow_requests_total', 'counter', 'Requests over request_slowlog_timeout.'],
+            ['memory peak', 'php_fpm_pool_memory_peak_bytes', 'gauge', 'Highest memory a worker of the pool used.'],
+            ['start time', 'php_fpm_pool_start_time_seconds', 'gauge', 'When the pool started (epoch seconds).'],
+        ] as [$key, $metricName, $type, $help]
+    ) {
+        if (isset($load[$key])) {
+            $metric($metricName, $type, $help, (int) $load[$key], $labels);
+        }
+    }
+}
+
+// The container's own accounting, from cgroup v2 (absent on v1: nothing is exposed).
+// Files the kernel keeps up to date, read and copied: no computation here, the ratios
+// are PromQL's.
+$cgroup = static function (string $file): ?string {
+    $raw = @file_get_contents('/sys/fs/cgroup/' . $file);
+    return $raw === false ? null : trim($raw);
+};
+$fields = static function (?string $raw): array {
+    $values = [];
+    foreach (explode("\n", (string) $raw) as $line) {
+        $pair = explode(' ', $line, 2);
+        if (count($pair) === 2) {
+            $values[$pair[0]] = $pair[1];
+        }
+    }
+    return $values;
+};
+
+$cpu = $fields($cgroup('cpu.stat'));
+if (isset($cpu['usage_usec'])) {
+    $metric(
+        'cgroup_cpu_usage_seconds_total',
+        'counter',
+        'CPU time used by the container.',
+        (int) $cpu['usage_usec'] / 1000000,
+    );
+}
+if (isset($cpu['nr_periods'], $cpu['nr_throttled'], $cpu['throttled_usec'])) {
+    $metric(
+        'cgroup_cpu_periods_total',
+        'counter',
+        'CFS periods with the CPU limit in force.',
+        (int) $cpu['nr_periods'],
+    );
+    $metric(
+        'cgroup_cpu_throttled_periods_total',
+        'counter',
+        'Periods in which the container used up its quota and waited.',
+        (int) $cpu['nr_throttled'],
+    );
+    $metric(
+        'cgroup_cpu_throttled_seconds_total',
+        'counter',
+        'Time the container spent throttled.',
+        (int) $cpu['throttled_usec'] / 1000000,
+    );
+}
+$cpuMax = explode(' ', (string) $cgroup('cpu.max'));
+if (count($cpuMax) === 2 && $cpuMax[0] !== 'max' && (int) $cpuMax[1] > 0) {
+    $metric(
+        'cgroup_cpu_limit_cores',
+        'gauge',
+        'The CPU limit, in cores (quota / period).',
+        (int) $cpuMax[0] / (int) $cpuMax[1],
+    );
+}
+
+foreach (
+    [
+        'memory.current' => ['cgroup_memory_usage_bytes', 'Memory charged to the container.'],
+        'memory.peak' => ['cgroup_memory_peak_bytes', 'Highest memory charged to the container since it started.'],
+        'memory.max' => ['cgroup_memory_limit_bytes', 'The memory limit (absent: none).'],
+        'pids.current' => ['cgroup_pids', 'Processes and threads in the container.'],
+    ] as $file => [$name, $help]
+) {
+    $value = $cgroup($file);
+    if ($value !== null && $value !== 'max' && is_numeric($value)) {
+        $metric($name, 'gauge', $help, (int) $value);
+    }
+}
+
+// anon is the workers' own memory, shmem holds OPcache and APCu, file is page cache the
+// kernel can reclaim, kernel its own structures.
+$memoryStat = $fields($cgroup('memory.stat'));
+foreach (['anon', 'shmem', 'file', 'kernel'] as $type) {
+    if (isset($memoryStat[$type])) {
+        $metric(
+            'cgroup_memory_stat_bytes',
+            'gauge',
+            'Memory charged to the container by type: anon (processes), shmem (OPcache, APCu), file, kernel.',
+            (int) $memoryStat[$type],
+            ['type' => $type],
+        );
+    }
+}
+
 echo implode("\n", $lines), "\n";
