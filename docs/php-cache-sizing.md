@@ -69,7 +69,7 @@ Usage and the configured limits sit side by side, so every ratio below is one di
 | --- | --- |
 | `php_opcache_enabled` | 1 when OPcache is on and readable. 0 also when `opcache.restrict_api` keeps the script out. |
 | `php_opcache_cache_full` | 1 when the cache is full: **new scripts are no longer cached**, they are compiled on every request. |
-| `php_opcache_memory_{size,used,free,wasted}_bytes` | The shared memory (`opcache.memory_consumption`) and its use. Wasted is held by outdated scripts until the next restart. |
+| `php_opcache_memory_{size,used,free,wasted}_bytes` | The shared memory (`opcache.memory_consumption`) and its use. Used counts the whole interned strings buffer from the start, whatever it holds. Wasted is held by outdated scripts until the next restart. |
 | `php_opcache_interned_strings_{buffer,used}_bytes` | The part of that memory kept for interned strings (`opcache.interned_strings_buffer`). |
 | `php_opcache_cached_scripts`, `php_opcache_cached_keys`, `php_opcache_max_cached_keys` | Scripts cached, keys used, keys available (`opcache.max_accelerated_files`, rounded up to a prime). |
 | `php_opcache_hits_total`, `php_opcache_misses_total` | Script loads served from the cache, and compiled. |
@@ -112,7 +112,7 @@ Every directive is an environment variable (see [docs/php.md](php.md)).
 | --- | --- | --- | --- |
 | `opcache.max_accelerated_files` | `PHP_OPCACHE_MAX_ACCELERATED_FILES` | 10000 | The PHP files of the application, `vendor/` and the generated cache included, with room: `find /app/src -name '*.php' \| wc -l`, times 1.5. |
 | `opcache.memory_consumption` (MB) | `PHP_OPCACHE_MEMORY_CONSUMPTION` | 128 | `php_opcache_memory_used_bytes` on a warm container, times 1.3. |
-| `opcache.interned_strings_buffer` (MB) | `PHP_OPCACHE_INTERNED_STRINGS_BUFFER` | 8 | `php_opcache_interned_strings_used_bytes`, times 1.3. Symfony applications often need 32 to 64. |
+| `opcache.interned_strings_buffer` (MB) | `PHP_OPCACHE_INTERNED_STRINGS_BUFFER` | 8 | `php_opcache_interned_strings_used_bytes`, times 1.3. Symfony applications often need 32 to 64. A full buffer costs memory, not CPU: each script then keeps its own copy of the strings that did not fit. |
 | `apc.shm_size` | `PHP_APC_SHM_SIZE` | `32M` | `php_apcu_memory_used_bytes` at its peak, times 1.5; more if fragmentation is high. |
 | `opcache.validate_timestamps` | `PHP_OPCACHE_VALIDATE_TIMESTAMPS` | 1 | 0 when the code never changes in a running container (an image), to drop the checks. Test it first: a cache the application writes at runtime (Symfony, Twig) is no longer re-read when it changes. |
 
@@ -132,7 +132,9 @@ workers.
 - **Not reclaimable.** The kernel cannot drop these pages under pressure the way it drops
   the file cache: they count in the working set the limit is enforced on, until the
   container stops.
-- **The interned strings are part of `opcache.memory_consumption`**, not in addition.
+- **The interned strings are part of `opcache.memory_consumption`**, not in addition. The
+  buffer is reserved whole at start-up: raising it from 8 to 32 MB takes 24 MB from the
+  memory left for scripts, and adds nothing to the container's.
 
 So a container needs, at least:
 
