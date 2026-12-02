@@ -739,7 +739,8 @@ the web server sees is the _router's_, which is private and therefore matches an
 so an allow-list alone cannot tell a legitimate scraper from the internet behind the proxy.
 
 The endpoints are php-fpm `/status` & `/ping`, the Nginx VTS `/metrics`, `/stub-status`,
-`/vts-status`, `/real-time-status`, and the Apache `/server-status` / `/status`. Anything else on the
+`/vts-status`, `/real-time-status`, the Apache `/server-status` / `/status`, and on both
+`/php-metrics`, the OPcache and APCu metrics (below). Anything else on the
 monitoring port is refused — the vhost has an empty document root of its own, so it never serves an
 application file.
 
@@ -757,9 +758,24 @@ running as a separate service over a Swarm overlay).
 | `NGINX_MONITORING_LISTEN` | `9090` | Port the Nginx monitoring endpoints listen on. |
 | `APACHE_LISTEN` | `9000` | Port the Apache application vhost listens on. |
 | `APACHE_MONITORING_LISTEN` | `9090` | Port the Apache monitoring vhost listens on. |
+| `PHP_METRICS_ENABLED` | `true` | Serve `/php-metrics` and run its php-fpm pool. `false` removes both. |
 
 Changing a port leaves the `EXPOSE` metadata in the image pointing at `9000` and `9090`. That is
 documentation only — it constrains nothing, and publishing works the same.
+
+### OPcache and APCu metrics
+
+`/php-metrics` serves the state of OPcache and APCu in the Prometheus format: memory used
+against the configured size, scripts cached against the maximum, hits, misses, restarts,
+APCu fragmentation and expunges. Both caches are sized once at start-up and fail quietly
+when they are too small, as CPU spent recompiling scripts; these metrics are how to see
+it. A php-fpm pool of its own (`monitoring`, one process, started on demand) runs the
+script, so a scrape never takes one of the application's workers and still answers when
+that pool is saturated. Nginx also caps the endpoint at 2 requests a second (burst 5, all
+clients together) and answers the rest `429`: a scrape every 15 to 30 seconds is plenty.
+
+[docs/php-cache-sizing.md](docs/php-cache-sizing.md) explains how to read them and how to
+size both caches, the container's memory request and limit included.
 
 ### Client address behind a proxy
 

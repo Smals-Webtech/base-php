@@ -146,6 +146,11 @@ Set in php-fpm's `[global]` section, shared by every pool:
 - `process_control_timeout` (`15s`): on a graceful stop, a worker finishes the request in hand;
 - the error log and its level.
 
+OPcache and APCu are not per pool either: they belong to the php-fpm master, so your pool
+shares them with `www` and with the `monitoring` pool behind `/php-metrics`, which reports
+them for all. Size them for the code of every pool together, and do not count on APCu to
+isolate pools: see [php-cache-sizing.md](php-cache-sizing.md#several-pools-several-masters).
+
 ## What you repeat in your pool
 
 Everything in the image's `[www]` pool is per pool. The settings that matter most:
