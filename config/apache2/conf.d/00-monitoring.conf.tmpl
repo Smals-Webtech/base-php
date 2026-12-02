@@ -50,6 +50,21 @@
 {{- end }}
     </Location>
 
+{{- if ne .Env.PHP_METRICS_ENABLED "false" }}
+
+    # OPcache and APCu metrics, from the dedicated "monitoring" php-fpm pool: a scrape
+    # never takes a worker from the application. The script lives outside the empty
+    # DocumentRoot, so its path is given to php-fpm explicitly.
+    <Location /php-metrics >
+        SetHandler "proxy:unix:/app/var/run/php-fpm/monitoring.sock|fcgi://localhost"
+        ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "/usr/local/lib/base-php/php-metrics.php"
+        Require local
+{{- if .Env.MONITORING_ALLOW }}
+        Require ip {{ .Env.MONITORING_ALLOW }}
+{{- end }}
+    </Location>
+{{- end }}
+
     <IfModule status_module>
     <Location /server-status >
         SetHandler server-status
