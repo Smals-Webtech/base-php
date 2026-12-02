@@ -58,6 +58,9 @@ services:
       - prometheus-job=nginx-vts
       - prometheus-port=9090
       - prometheus.labels.pod=symfony
+      # OPcache and APCu, from /php-metrics (job php-metrics in demo-infra).
+      - php-metrics-scrape=true
+      - php-metrics-port=9090
     mem_limit: 512m
     read_only: true
 

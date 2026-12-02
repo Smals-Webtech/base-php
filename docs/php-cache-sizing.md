@@ -83,6 +83,19 @@ Usage and the configured limits sit side by side, so every ratio below is one di
 | `php_apcu_entries`, `php_apcu_{hits,misses,inserts}_total` | Entries, and how the application uses them. |
 | `php_apcu_expunges_total` | Times APCu **emptied itself** for lack of memory. |
 
+### Seeing them
+
+The demo stack scrapes `/php-metrics` on its three applications (origin and symfony on
+nginx, prime on Apache) and ships a Grafana dashboard, **PHP caches — OPcache and APCu**,
+built on the signals below:
+
+```bash
+make -C test infra/start symfony/start symfony/configure   # then origin/start, prime/start
+```
+
+Open <http://grafana.localhost> (admin / admin). The symfony application, a real Symfony
+codebase, shows the interned strings buffer nearly full at PHP's default of 8 MB.
+
 ## Reading them
 
 Read a container that has served its usual traffic for a while: right after a start the
