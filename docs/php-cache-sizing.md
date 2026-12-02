@@ -145,8 +145,10 @@ The `scrape_uri` label goes: a pool is named by `pool`.
 ### Seeing them
 
 The demo stack scrapes `/php-metrics` on its three applications (origin and symfony on
-nginx, prime on Apache) and ships a Grafana dashboard, **PHP caches — OPcache and APCu**,
-built on the signals below:
+nginx, prime on Apache), and nothing else for PHP: no php-fpm exporter. It ships a
+Grafana dashboard, **PHP caches, pools and container**, built on the signals below: the
+caches, then each pool's saturation and queue against the container's CPU throttling and
+its memory by type.
 
 ```bash
 make -C test infra/start symfony/start symfony/configure   # then origin/start, prime/start
