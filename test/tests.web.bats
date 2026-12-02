@@ -271,8 +271,8 @@ teardown_file() {
   # the stub-status module, apache's from mod_status. What both must satisfy is
   # that every endpoint they do publish answers on the monitoring port.
   case "${BATS_VARIANT}" in
-    nginx)  endpoints="/healthcheck /metrics /vts-status /stub-status /real-time-status /status /ping" ;;
-    apache) endpoints="/server-status /status /real-time-status" ;;
+    nginx)  endpoints="/healthcheck /metrics /vts-status /stub-status /real-time-status /status /ping /php-metrics" ;;
+    apache) endpoints="/server-status /status /real-time-status /php-metrics" ;;
     *)      skip "no monitoring port on the ${BATS_VARIANT} variant" ;;
   esac
 
@@ -280,6 +280,140 @@ teardown_file() {
     run web_status "${BATS_MONITORING_PORT}" "${endpoint}"
     assert_line "200"
   done
+}
+
+# The body of /php-metrics on port $1, or a failure with what came back.
+php_metrics() {
+  curl --silent --show-error --fail --max-time "${2:-20}" "http://127.0.0.1:$1/php-metrics"
+}
+
+# bats test_tags=dev
+@test "[$TEST_FILE] /php-metrics serves OPcache and APCu metrics in the Prometheus format" {
+  run php_metrics "${BATS_MONITORING_PORT}"
+  assert_success
+  assert_line "php_opcache_enabled 1"
+  assert_line "php_apcu_enabled 1"
+  assert_line --regexp '^php_opcache_max_cached_keys [0-9]+$'
+
+  # Every sample is a name, optional labels and a number: what a scraper parses.
+  run bash -c "grep -vE '^# (HELP|TYPE) ' <<<\"\${output}\" | grep -vE '^[a-z_]+(\{[^}]*\})? -?[0-9.eE+-]+$'"
+  assert_output ""
+}
+
+# OPcache and APCu belong to the php-fpm master: the monitoring pool must read the
+# caches the application pool fills, or every value is the empty pool's own.
+@test "[$TEST_FILE] /php-metrics reads the caches of the application pool" {
+  local -r key="bats-${RANDOM}"
+
+  run web_php "${BATS_WEB_CONTAINER}" "${BATS_WEB_PORT}" "<?php var_export(apcu_store('${key}', str_repeat('x', 1024)));"
+  assert_line "true"
+
+  # The image's own index.php: the probe above is too recent to be cached
+  # (opcache.file_update_protection skips files changed in the last 2 seconds).
+  run web_status "${BATS_WEB_PORT}" /
+  assert_output "200"
+
+  run php_metrics "${BATS_MONITORING_PORT}"
+  assert_success
+  assert_line --regexp '^php_apcu_inserts_total [1-9][0-9]*$'
+  assert_line --regexp '^php_apcu_entries [1-9][0-9]*$'
+  # index.php and the metrics script itself: both are counted, so the two pools
+  # share one cache.
+  assert_line --regexp '^php_opcache_cached_scripts ([2-9]|[1-9][0-9]+)$'
+}
+
+# The reason for a pool of its own: a saturated application pool is when the
+# metrics matter, and a scrape that queued behind it would time out.
+@test "[$TEST_FILE] /php-metrics answers while the application pool is saturated" {
+  local -r name="${BATS_WEB_CONTAINER}-busy"
+  local port monitoring
+
+  port="$(web_container_start "${name}" --env PHP_FPM_PM_MAX_CHILDREN=1)"
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+  web_put "${name}" busy.php <<<'<?php sleep(8); echo "done";'
+
+  curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:${port}/busy.php" &
+  sleep 1
+
+  # The one application worker is busy: the application queues ...
+  run curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 "http://127.0.0.1:${port}/"
+  refute_output "200"
+
+  # ... and the metrics do not.
+  run php_metrics "${monitoring}" 3
+  assert_success
+  assert_line "php_opcache_enabled 1"
+  wait
+}
+
+# A client scraping in a loop is answered 429 by nginx and never reaches PHP: the
+# cost of the endpoint has a ceiling whatever the rate. Apache has no equivalent;
+# there the one-process pool is the ceiling.
+# A container of its own: the burst would answer 429 to the other tests, which run in
+# parallel against the shared one.
+@test "[$TEST_FILE] nginx caps the rate of /php-metrics" {
+  local -r name="${BATS_WEB_CONTAINER}-ratelimit"
+  local monitoring codes=""
+
+  [ "${BATS_VARIANT}" = nginx ] || skip "limit_req is nginx's"
+
+  web_container_start "${name}" >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  for _ in $(seq 1 20); do
+    codes="${codes} $(web_status "${monitoring}" /php-metrics)"
+  done
+  run echo "${codes}"
+  assert_output --partial "429"
+
+  # The bucket refills at 2 a second: a scrape after a pause is served again.
+  sleep 3
+  run web_status "${monitoring}" /php-metrics
+  assert_output "200"
+}
+
+# Seen from the host through the published port, the client is the bridge
+# gateway: outside 127.0.0.1/32, so refused, while a scrape from inside the
+# container (a sidecar, over localhost) is not.
+@test "[$TEST_FILE] MONITORING_ALLOW guards /php-metrics" {
+  local -r name="${BATS_WEB_CONTAINER}-acl"
+  local monitoring
+
+  web_container_start "${name}" --env MONITORING_ALLOW=127.0.0.1/32 >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run web_status "${monitoring}" /php-metrics
+  assert_output "403"
+
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:9090/php-metrics
+  assert_output "200"
+}
+
+@test "[$TEST_FILE] PHP_METRICS_ENABLED=false removes /php-metrics and its pool" {
+  local -r name="${BATS_WEB_CONTAINER}-nometrics"
+  local monitoring
+
+  web_container_start "${name}" --env PHP_METRICS_ENABLED=false >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run web_status "${monitoring}" /php-metrics
+  assert_output "404"
+
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" test -e /app/var/run/php-fpm/monitoring.sock
+  assert_failure
+}
+
+@test "[$TEST_FILE] /php-metrics answers on a read-only root file system under an arbitrary uid" {
+  local -r name="${BATS_WEB_CONTAINER}-rometrics"
+
+  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" --read-only --user 12345:0 \
+    --tmpfs /opt/etc --tmpfs /opt/sbin:rw,exec --tmpfs /app/var --tmpfs /app/tmp \
+    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
+  container_wait_for_healthy "${name}" 60 >/dev/null
+
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" curl --silent --fail http://127.0.0.1:9090/php-metrics
+  assert_success
+  assert_line "php_opcache_enabled 1"
 }
 
 # A prefix match answered on /metricsfoo and resolved any path under the
@@ -1274,7 +1408,7 @@ HOOK
 @test "[$TEST_FILE] The application port serves no monitoring endpoint" {
   local endpoint
 
-  for endpoint in /server-status /status /real-time-status; do
+  for endpoint in /server-status /status /real-time-status /php-metrics; do
     run web_status "${BATS_WEB_PORT}" "${endpoint}"
     assert_line "404"
   done
