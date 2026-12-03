@@ -42,28 +42,6 @@ services:
     mem_limit: 512m
     read_only: true
 
-  prime-php-exporter:
-    profiles: [ "prime" ]
-    image: docker.io/hipages/php-fpm_exporter:2.2.0
-    env_file:
-      - ../.env
-    depends_on:
-      prime:
-        condition: service_healthy
-    environment:
-      - PHP_FPM_SCRAPE_URI=unix:///app/var/run/php-fpm/php-fpm.sock;/status
-      - PHP_FPM_FIX_PROCESS_COUNT=1
-      - GOMAXPROCS=1
-    volumes:
-      - shared-var-prime:/app/var:rw
-    labels:
-      - prometheus-scrape=true
-      - prometheus-job=php-fpm
-      - prometheus-port=9253
-      - prometheus.labels.pod=prime
-    mem_limit: 64m
-    read_only: true
-
   prime-apache-exporter:
     profiles: [ "prime" ]
     image: docker.io/lusotycoon/apache-exporter:v1.0.12

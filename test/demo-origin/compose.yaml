@@ -48,28 +48,6 @@ services:
     mem_limit: 512m
     read_only: true
 
-  origin-php-exporter:
-    profiles: [ "origin" ]
-    image: docker.io/hipages/php-fpm_exporter:2.2.0
-    env_file:
-      - ../.env
-    depends_on:
-      origin:
-        condition: service_healthy
-    environment:
-      - PHP_FPM_SCRAPE_URI=unix:///app/var/run/php-fpm/php-fpm.sock;/status
-      - PHP_FPM_FIX_PROCESS_COUNT=1
-      - GOMAXPROCS=1
-    volumes:
-      - shared-var-origin:/app/var:rw
-    labels:
-      - prometheus-scrape=true
-      - prometheus-job=php-fpm
-      - prometheus-port=9253
-      - prometheus.labels.pod=origin
-    mem_limit: 64m
-    read_only: true
-
   origin-nginx-exporter:
     profiles: [ "origin" ]
     image: docker.io/nginx/nginx-prometheus-exporter:1.5.1

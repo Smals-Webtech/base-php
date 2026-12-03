@@ -186,7 +186,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "min(phpfpm_up{pod=\"symfony\"})",
+          "expr": "min(php_fpm_pool_up{pod=\"symfony\"})",
           "refId": "A"
         }
       ]
@@ -498,7 +498,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(phpfpm_active_processes{pod=\"symfony\"})",
+          "expr": "sum(php_fpm_pool_active_processes{pod=\"symfony\"})",
           "refId": "A"
         }
       ]
@@ -1283,7 +1283,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(phpfpm_active_processes{pod=\"symfony\"})",
+          "expr": "sum(php_fpm_pool_active_processes{pod=\"symfony\"})",
           "refId": "A",
           "legendFormat": "active"
         },
@@ -1292,7 +1292,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(phpfpm_idle_processes{pod=\"symfony\"})",
+          "expr": "sum(php_fpm_pool_idle_processes{pod=\"symfony\"})",
           "refId": "B",
           "legendFormat": "idle"
         },
@@ -1301,7 +1301,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(phpfpm_total_processes{pod=\"symfony\"})",
+          "expr": "sum(php_fpm_pool_total_processes{pod=\"symfony\"})",
           "refId": "C",
           "legendFormat": "total"
         }
@@ -1371,7 +1371,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(phpfpm_accepted_connections{pod=\"symfony\"}[$__rate_interval]))",
+          "expr": "sum(rate(php_fpm_pool_accepted_connections_total{pod=\"symfony\"}[$__rate_interval]))",
           "refId": "A",
           "legendFormat": "accepted"
         }
@@ -1441,7 +1441,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(phpfpm_listen_queue{pod=\"symfony\"})",
+          "expr": "sum(php_fpm_pool_listen_queue{pod=\"symfony\"})",
           "refId": "A",
           "legendFormat": "listen queue"
         },
@@ -1450,7 +1450,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(phpfpm_max_children_reached{pod=\"symfony\"}[$__rate_interval]))",
+          "expr": "sum(rate(php_fpm_pool_max_children_reached_total{pod=\"symfony\"}[$__rate_interval]))",
           "refId": "B",
           "legendFormat": "max-children reached /s"
         }
