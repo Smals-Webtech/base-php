@@ -1,11 +1,13 @@
 {
   "uid": "php-caches",
-  "title": "PHP caches — OPcache and APCu",
-  "description": "From /php-metrics on the base-php monitoring port. How to read and size: docs/php-cache-sizing.md.",
+  "title": "PHP caches, pools and container",
+  "description": "From /php-metrics on the base-php monitoring port: OPcache, APCu, the php-fpm pools and the container cgroup. How to read and size: docs/php-cache-sizing.md.",
   "tags": [
     "php",
     "opcache",
-    "apcu"
+    "apcu",
+    "php-fpm",
+    "cgroup"
   ],
   "schemaVersion": 39,
   "version": 1,
@@ -764,7 +766,7 @@
     {
       "type": "row",
       "id": 13,
-      "title": "APCu",
+      "title": "php-fpm pools and the container — is the pool the right size?",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -777,6 +779,856 @@
     {
       "type": "stat",
       "id": 14,
+      "title": "Pools reachable",
+      "description": "Each pool's status page answered within 250 ms. 0: saturated, or down.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "DOWN",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "UP",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_up{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "id": 15,
+      "title": "Pool saturation",
+      "description": "Active workers / pm.max_children. At 1, requests wait.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.7
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_active_processes{pod=~\"$pod\"} / php_fpm_pool_max_children{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "id": 16,
+      "title": "CPU throttled",
+      "description": "Share of scheduling periods in which the container used up its quota and waited.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.05
+              },
+              {
+                "color": "red",
+                "value": 0.25
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(cgroup_cpu_throttled_periods_total{pod=~\"$pod\"}[$__rate_interval]) / rate(cgroup_cpu_periods_total{pod=~\"$pod\"}[$__rate_interval])",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "id": 17,
+      "title": "Memory used",
+      "description": "Memory charged to the container / its limit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cgroup_memory_usage_bytes{pod=~\"$pod\"} / cgroup_memory_limit_bytes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 18,
+      "title": "Pool saturation",
+      "description": "Active workers / pm.max_children, per pool.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 34
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.7
+              },
+              {
+                "color": "red",
+                "value": 0.9
+              }
+            ]
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_active_processes{pod=~\"$pod\"} / php_fpm_pool_max_children{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 19,
+      "title": "Workers and queue",
+      "description": "Active and idle workers, and requests waiting for one, per pool.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 34
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_active_processes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}} active",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_idle_processes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}} idle",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_listen_queue{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}} waiting",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_max_children{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}} max_children",
+          "refId": "D"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 20,
+      "title": "Pool full",
+      "description": "Times every worker of the pool was busy.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 34
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "increase(php_fpm_pool_max_children_reached_total{pod=~\"$pod\"}[$__rate_interval])",
+          "legendFormat": "{{pod}} {{pool}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 21,
+      "title": "CPU",
+      "description": "Cores used against the limit; the share of periods throttled.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 42
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(cgroup_cpu_usage_seconds_total{pod=~\"$pod\"}[$__rate_interval])",
+          "legendFormat": "{{pod}} cores used",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cgroup_cpu_limit_cores{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} limit",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "rate(cgroup_cpu_throttled_periods_total{pod=~\"$pod\"}[$__rate_interval]) / rate(cgroup_cpu_periods_total{pod=~\"$pod\"}[$__rate_interval])",
+          "legendFormat": "{{pod}} throttled share",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 22,
+      "title": "Memory by type",
+      "description": "anon: the workers; shmem: OPcache and APCu as filled; file: cache the kernel reclaims; kernel. Against the limit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 42
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cgroup_memory_stat_bytes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{type}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "cgroup_memory_limit_bytes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} limit",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 23,
+      "title": "Memory per worker",
+      "description": "anon / the workers of every pool: what one worker costs under this traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 42
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (pod) (cgroup_memory_stat_bytes{pod=~\"$pod\",type=\"anon\"}) / sum by (pod) (php_fpm_pool_total_processes{pod=~\"$pod\"})",
+          "legendFormat": "{{pod}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (pod) (php_fpm_pool_memory_limit_bytes{pod=~\"$pod\"})",
+          "legendFormat": "{{pod}} memory_limit",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 32,
+      "title": "Last request per worker: memory",
+      "description": "Peak memory of each worker's last request (a sample per worker at each scrape): the highest and the average per pool, against memory_limit.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 50
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (pod, pool) (phpfpm_process_last_request_memory{pod=~\"$pod\"})",
+          "legendFormat": "{{pod}} {{pool}} highest",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (pod, pool) (phpfpm_process_last_request_memory{pod=~\"$pod\"} > 0)",
+          "legendFormat": "{{pod}} {{pool}} average",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "php_fpm_pool_memory_limit_bytes{pod=~\"$pod\"}",
+          "legendFormat": "{{pod}} {{pool}} memory_limit",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 33,
+      "title": "Last request per worker: duration",
+      "description": "Duration of each worker's last request: the longest and the average per pool.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 50
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (pod, pool) (phpfpm_process_request_duration{pod=~\"$pod\"}) / 1e6",
+          "legendFormat": "{{pod}} {{pool}} longest",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (pod, pool) (phpfpm_process_request_duration{pod=~\"$pod\"}) / 1e6",
+          "legendFormat": "{{pod}} {{pool}} average",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 34,
+      "title": "Last request per worker: CPU",
+      "description": "CPU of each worker's last request, in % of one core: the highest and the average per pool.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 50
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (pod, pool) (phpfpm_process_last_request_cpu{pod=~\"$pod\"})",
+          "legendFormat": "{{pod}} {{pool}} highest",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "avg by (pod, pool) (phpfpm_process_last_request_cpu{pod=~\"$pod\"} > 0)",
+          "legendFormat": "{{pod}} {{pool}} average",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "id": 24,
+      "title": "APCu",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 58
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 25,
       "title": "Memory used",
       "description": "Used / apc.shm_size. Act above 90 %.",
       "datasource": {
@@ -787,7 +1639,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 30
+        "y": 59
       },
       "fieldConfig": {
         "defaults": {
@@ -844,7 +1696,7 @@
     },
     {
       "type": "stat",
-      "id": 15,
+      "id": 26,
       "title": "Fragmentation",
       "description": "Free memory in blocks under 5 MB, against all the free memory.",
       "datasource": {
@@ -855,7 +1707,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 30
+        "y": 59
       },
       "fieldConfig": {
         "defaults": {
@@ -912,7 +1764,7 @@
     },
     {
       "type": "stat",
-      "id": 16,
+      "id": 27,
       "title": "Entries",
       "description": "Entries in the cache.",
       "datasource": {
@@ -923,7 +1775,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 30
+        "y": 59
       },
       "fieldConfig": {
         "defaults": {
@@ -972,7 +1824,7 @@
     },
     {
       "type": "stat",
-      "id": 17,
+      "id": 28,
       "title": "Expunges (1 h)",
       "description": "Times APCu emptied itself for lack of memory. Should be 0.",
       "datasource": {
@@ -983,7 +1835,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 30
+        "y": 59
       },
       "fieldConfig": {
         "defaults": {
@@ -1036,7 +1888,7 @@
     },
     {
       "type": "timeseries",
-      "id": 18,
+      "id": 29,
       "title": "Memory (bytes)",
       "description": "APCu shared memory: used, and the configured size.",
       "datasource": {
@@ -1047,7 +1899,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 34
+        "y": 63
       },
       "fieldConfig": {
         "defaults": {
@@ -1093,7 +1945,7 @@
     },
     {
       "type": "timeseries",
-      "id": 19,
+      "id": 30,
       "title": "Hit ratio",
       "description": "Fetches that found their entry.",
       "datasource": {
@@ -1104,7 +1956,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 34
+        "y": 63
       },
       "fieldConfig": {
         "defaults": {
@@ -1141,7 +1993,7 @@
     },
     {
       "type": "timeseries",
-      "id": 20,
+      "id": 31,
       "title": "Operations per second",
       "description": "Hits, misses and inserts.",
       "datasource": {
@@ -1152,7 +2004,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 34
+        "y": 63
       },
       "fieldConfig": {
         "defaults": {
