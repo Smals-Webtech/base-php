@@ -1,0 +1,9 @@
+; A second php-fpm pool, as a child image adds one per site or instance: /php-metrics
+; must find it on its own and report it beside "www".
+[extra]
+listen = /app/var/run/php-fpm/extra.sock
+listen.mode = 0660
+pm = static
+pm.max_children = 2
+pm.status_path = /extra-status
+php_admin_value[memory_limit] = 96M

@@ -24,7 +24,10 @@ request_terminate_timeout = 10s
 
 ; It runs one script, and nothing the application configures for its own requests.
 security.limit_extensions = .php
-php_admin_value[open_basedir] = /usr/local/lib/base-php
+; /opt/etc/php/php-fpm.d: the pools to report on, as rendered at start-up.
+; /app/var/run/php-fpm: their sockets, to read their status pages.
+; /sys/fs/cgroup: the container's own CPU and memory accounting, read as is.
+php_admin_value[open_basedir] = /usr/local/lib/base-php:/opt/etc/php/php-fpm.d:/app/var/run/php-fpm:/sys/fs/cgroup
 php_admin_value[memory_limit] = 32M
 php_admin_value[max_execution_time] = 5
 php_admin_value[auto_prepend_file] = none

@@ -728,7 +728,11 @@ documentation only — it constrains nothing, and publishing works the same.
 
 `/php-metrics` serves the state of OPcache and APCu in the Prometheus format: memory used
 against the configured size, scripts cached against the maximum, hits, misses, restarts,
-APCu fragmentation and expunges. Both caches are sized once at start-up and fail quietly
+APCu fragmentation and expunges. It also reports every php-fpm pool, `www` and those a
+child image creates at start-up, found on their own: size (`pm.max_children`,
+`memory_limit`) and load (active, idle, queued), read from each pool's status page; and
+the container's own CPU and memory accounting from its cgroup (throttling, memory by
+type: workers, caches). Both caches are sized once at start-up and fail quietly
 when they are too small, as CPU spent recompiling scripts; these metrics are how to see
 it. A php-fpm pool of its own (`monitoring`, one process, started on demand) runs the
 script, so a scrape never takes one of the application's workers and still answers when
