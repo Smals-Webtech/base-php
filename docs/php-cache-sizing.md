@@ -100,9 +100,10 @@ Usage and the configured limits sit side by side, so every ratio below is one di
 | `php_fpm_pool_memory_limit_bytes{pool}` | The `memory_limit` its workers run with: the pool's own `php_admin_value`, or php.ini's (-1: none). |
 | `php_fpm_pool_up{pool}` | 1 when the pool's status page answered within 250 ms; 0 when it is saturated, down, or has no `pm.status_path`. |
 | `php_fpm_pool_{active,idle,total}_processes{pool}` | Its workers: serving a request, waiting, all. |
-| `php_fpm_pool_listen_queue{pool}`, `php_fpm_pool_max_listen_queue{pool}` | Requests waiting for a free worker, now and at most. |
+| `php_fpm_pool_listen_queue{pool}`, `php_fpm_pool_max_listen_queue{pool}`, `php_fpm_pool_listen_queue_length{pool}` | Requests waiting for a free worker, now and at most; the size of the socket's backlog. |
 | `php_fpm_pool_max_children_reached_total{pool}`, `php_fpm_pool_slow_requests_total{pool}` | Times every worker was busy; requests over `request_slowlog_timeout`. |
 | `php_fpm_pool_accepted_connections_total{pool}`, `php_fpm_pool_max_active_processes{pool}`, `php_fpm_pool_memory_peak_bytes{pool}`, `php_fpm_pool_start_time_seconds{pool}` | The rest of the pool's status page. |
+| `phpfpm_process_last_request_{cpu,memory}{child,pool}`, `phpfpm_process_request_duration{child,pool}` | Each worker's last request: CPU in % of a core, peak memory in bytes, duration in µs. A sample, not a distribution: one request per worker, the last before the scrape. The worker answering the status page reports its own, near zero. |
 | `cgroup_cpu_usage_seconds_total`, `cgroup_cpu_limit_cores` | CPU the container used, and its limit in cores. |
 | `cgroup_cpu_periods_total`, `cgroup_cpu_throttled_periods_total`, `cgroup_cpu_throttled_seconds_total` | Scheduling periods, those in which the container used up its quota and **waited**, and the time it waited. |
 | `cgroup_memory_{usage,peak,limit}_bytes` | Memory charged to the container, its peak, its limit. |
@@ -121,6 +122,25 @@ a php-fpm exporter reads, without the exporter. The `monitoring` pool leaves its
 
 `/status?openmetrics` remains, on the same port: php-fpm's own Prometheus output for the
 `www` pool, without the `pool` label.
+
+### Coming from the hipages php-fpm exporter
+
+`/php-metrics` reads what that exporter read, the pools' status pages, so it replaces it.
+The per-worker metrics keep its names and labels; the pool metrics take the `php_fpm_pool_`
+prefix, and the counters a `_total` suffix:
+
+| hipages | `/php-metrics` |
+| --- | --- |
+| `phpfpm_up` | `php_fpm_pool_up` |
+| `phpfpm_active_processes`, `phpfpm_idle_processes`, `phpfpm_total_processes` | `php_fpm_pool_{active,idle,total}_processes` (the status request's own worker counted idle, as `PHP_FPM_FIX_PROCESS_COUNT` did) |
+| `phpfpm_listen_queue`, `phpfpm_max_listen_queue`, `phpfpm_listen_queue_length` | `php_fpm_pool_listen_queue`, `php_fpm_pool_max_listen_queue`, `php_fpm_pool_listen_queue_length` |
+| `phpfpm_accepted_connections`, `phpfpm_max_children_reached`, `phpfpm_slow_requests` | `php_fpm_pool_accepted_connections_total`, `php_fpm_pool_max_children_reached_total`, `php_fpm_pool_slow_requests_total` |
+| `phpfpm_max_active_processes`, `phpfpm_start_since` | `php_fpm_pool_max_active_processes`, `php_fpm_pool_start_time_seconds` (a timestamp, not an age) |
+| `phpfpm_process_last_request_cpu`, `phpfpm_process_last_request_memory`, `phpfpm_process_request_duration` | the same, same labels (`child`, `pool`) |
+| `phpfpm_process_state`, `phpfpm_process_requests` | not reported: the pool's active and idle counts give the states |
+| `phpfpm_scrape_failures` | Prometheus's own `up`, and `php_fpm_pool_up` per pool |
+
+The `scrape_uri` label goes: a pool is named by `pool`.
 
 ### Seeing them
 

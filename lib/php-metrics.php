@@ -15,13 +15,16 @@
 
 declare(strict_types=1);
 
-/** @var list<string> $lines */
-$lines = [];
-/** @var array<string, true> $declared */
-$declared = [];
+/**
+ * The samples, grouped by metric: the text format wants every line of a metric together,
+ * and the pools are walked one after the other.
+ *
+ * @var array<string, list<string>> $families
+ */
+$families = [];
 
 /**
- * One sample; HELP and TYPE are written before the first sample of a name.
+ * One sample; HELP and TYPE head its metric's group.
  *
  * @param array<string, string> $labels
  */
@@ -31,21 +34,14 @@ $metric = static function (
     string $help,
     float|int|bool $value,
     array $labels = [],
-) use (
-    &$lines,
-    &$declared,
-): void {
-    if (!isset($declared[$name])) {
-        $lines[] = "# HELP {$name} {$help}";
-        $lines[] = "# TYPE {$name} {$type}";
-        $declared[$name] = true;
-    }
+) use (&$families): void {
+    $families[$name] ??= ["# HELP {$name} {$help}", "# TYPE {$name} {$type}"];
     $pairs = [];
     foreach ($labels as $key => $label) {
         $pairs[] = $key . '="' . addcslashes($label, "\\\"\n") . '"';
     }
     $suffix = $pairs === [] ? '' : '{' . implode(',', $pairs) . '}';
-    $lines[] = $name . $suffix . ' ' . (string) (is_bool($value) ? (int) $value : $value);
+    $families[$name][] = $name . $suffix . ' ' . (string) (is_bool($value) ? (int) $value : $value);
 };
 
 header('Content-Type: text/plain; version=0.0.4; charset=utf-8');
@@ -329,8 +325,8 @@ $status = static function (string $listen, string $path): ?array {
         [
             'SCRIPT_NAME' => $path,
             'SCRIPT_FILENAME' => $path,
-            'REQUEST_URI' => $path . '?json',
-            'QUERY_STRING' => 'json',
+            'REQUEST_URI' => $path . '?json&full',
+            'QUERY_STRING' => 'json&full',
             'REQUEST_METHOD' => 'GET',
             'SERVER_PROTOCOL' => 'HTTP/1.1',
             'GATEWAY_INTERFACE' => 'CGI/1.1',
@@ -427,6 +423,7 @@ foreach ($pools as $name => $settings) {
             ['max active processes', 'php_fpm_pool_max_active_processes', 'gauge', 'Most workers active at once.'],
             ['listen queue', 'php_fpm_pool_listen_queue', 'gauge', 'Requests waiting for a free worker.'],
             ['max listen queue', 'php_fpm_pool_max_listen_queue', 'gauge', 'Most requests waiting at once.'],
+            ['listen queue len', 'php_fpm_pool_listen_queue_length', 'gauge', 'Size of the socket backlog.'],
             ['accepted conn', 'php_fpm_pool_accepted_connections_total', 'counter', 'Requests the pool accepted.'],
             ['max children reached', 'php_fpm_pool_max_children_reached_total', 'counter', 'Times all were busy.'],
             ['slow requests', 'php_fpm_pool_slow_requests_total', 'counter', 'Requests over request_slowlog_timeout.'],
@@ -437,6 +434,39 @@ foreach ($pools as $name => $settings) {
         if (isset($load[$key])) {
             $metric($metricName, $type, $help, (int) $load[$key], $labels);
         }
+    }
+
+    // Each worker's last request, as the hipages php-fpm exporter names and labels them
+    // (child: the worker's position in the status page), so that dashboards and alerts
+    // built on it keep working. A sample, not a distribution: the last request of each
+    // worker at the time of the scrape. The same status request carries them (&full).
+    $processes = $load['processes'] ?? [];
+    foreach (is_array($processes) ? array_values($processes) : [] as $child => $process) {
+        if (!is_array($process)) {
+            continue;
+        }
+        $childLabels = ['child' => (string) $child, 'pool' => $name];
+        $metric(
+            'phpfpm_process_last_request_cpu',
+            'gauge',
+            'CPU of the last request of the worker, in % of one core.',
+            (float) ($process['last request cpu'] ?? 0),
+            $childLabels,
+        );
+        $metric(
+            'phpfpm_process_last_request_memory',
+            'gauge',
+            'Peak memory of the last request of the worker, in bytes.',
+            (int) ($process['last request memory'] ?? 0),
+            $childLabels,
+        );
+        $metric(
+            'phpfpm_process_request_duration',
+            'gauge',
+            'Duration of the last request of the worker, in microseconds.',
+            (int) ($process['request duration'] ?? 0),
+            $childLabels,
+        );
     }
 }
 
@@ -526,4 +556,4 @@ foreach (['anon', 'shmem', 'file', 'kernel'] as $type) {
     }
 }
 
-echo implode("\n", $lines), "\n";
+echo implode("\n", array_merge(...array_values($families))), "\n";

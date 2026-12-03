@@ -387,6 +387,11 @@ php_metrics() {
   assert_line 'php_fpm_pool_up{pool="extra"} 1'
   assert_line 'php_fpm_pool_total_processes{pool="extra"} 2'
   refute_line --partial 'pool="monitoring"'
+
+  # Each worker's last request, under the names and labels of the hipages exporter.
+  assert_line --regexp '^phpfpm_process_last_request_memory\{child="1",pool="extra"\} [0-9]+$'
+  assert_line --regexp '^phpfpm_process_last_request_cpu\{child="0",pool="www"\} [0-9.]+$'
+  assert_line --regexp '^phpfpm_process_request_duration\{child="0",pool="www"\} [0-9]+$'
 }
 
 # A saturated pool queues its own status request: it is reported down after 250 ms, and
