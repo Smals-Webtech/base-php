@@ -104,6 +104,8 @@ FROM php:${PHP_VERSION_ARG}-fpm-alpine${ALPINE_VERSION_ARG} AS fpm-prd
 
 # renovate: datasource=repology depName=alpine_3_24/aws-cli versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 ARG AWS_CLI_VERSION_ARG=2.34.63
+# renovate: datasource=repology depName=alpine_3_24/apache2 versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
+ARG APACHE_VERSION_ARG=2.4.71
 # renovate: datasource=repology depName=alpine_3_24/nginx versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 ARG NGINX_VERSION_ARG=1.30.8
 
@@ -150,10 +152,10 @@ RUN --mount=type=bind,from=ca-bundle,source=/ca-bundle.pem,target=/etc/ssl/certs
 
 RUN --mount=type=bind,from=ca-bundle,source=/ca-bundle.pem,target=/etc/ssl/certs/ca-certificates.crt \
     set -eux ; \
-    apk add --no-cache --virtual .base-php-apache-rundeps apache2 \
-                                                          apache2-utils \
-                                                          apache2-proxy \
-                                                          apache2-ssl ; \
+    apk add --no-cache --virtual .base-php-apache-rundeps apache2=~${APACHE_VERSION_ARG} \
+                                                          apache2-utils=~${APACHE_VERSION_ARG} \
+                                                          apache2-proxy=~${APACHE_VERSION_ARG} \
+                                                          apache2-ssl=~${APACHE_VERSION_ARG} ; \
     adduser default apache ;
 
 RUN --mount=type=bind,from=ca-bundle,source=/ca-bundle.pem,target=/etc/ssl/certs/ca-certificates.crt \
