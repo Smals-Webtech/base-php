@@ -25,6 +25,11 @@ variable "PHP_EXT_INSTALLER_VERSION" {
   default = "2.13.4"
 }
 
+# renovate: datasource=repology depName=alpine_3_24/apache2 versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
+variable "APACHE_VERSION" {
+  default = "2.4.71"
+}
+
 # renovate: datasource=repology depName=alpine_3_24/nginx versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 variable "NGINX_VERSION" {
   default = "1.30.8"
@@ -208,6 +213,7 @@ target "default" {
     NODE_VERSION_ARG = NODE_VERSION
     COMPOSER_VERSION_ARG = COMPOSER_VERSION
     AWS_CLI_VERSION_ARG = AWS_CLI_VERSION
+    APACHE_VERSION_ARG = APACHE_VERSION
     NGINX_VERSION_ARG = NGINX_VERSION
     GOMPLATE_VERSION_ARG = GOMPLATE_VERSION
     APCU_VERSION_ARG = APCU_VERSION
