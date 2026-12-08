@@ -1,0 +1,14 @@
+<VirtualHost *:{{ .Env.APACHE_LISTEN }}>
+    ServerName child.test
+    DocumentRoot /app/src/child
+    SetEnv CHILD_VHOST apache
+
+    <Directory /app/src/child>
+        Require all granted
+        DirectoryIndex index.php
+    </Directory>
+
+    <FilesMatch \.php$>
+        SetHandler "proxy:unix:/app/var/run/php-fpm/child.sock|fcgi://localhost"
+    </FilesMatch>
+</VirtualHost>
