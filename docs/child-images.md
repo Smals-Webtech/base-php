@@ -3,6 +3,9 @@
 What an image built `FROM smalswebtech/base-php` can rely on, where it plugs its own configuration
 in, and what it should leave alone. Each point links to the section that covers it in detail.
 
+[`test/child`](../test/child) is a small working example: an extension, a vhost, a pool, ini settings
+and the three kinds of hooks. Every pull request builds and runs it on the image it changes.
+
 ## What the image guarantees
 
 - **Any uid.** The processes run as uid 1001 in group 0 by default, and under any other uid as

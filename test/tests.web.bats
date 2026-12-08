@@ -104,6 +104,7 @@ setup_file() {
 teardown_file() {
   # Every container a test starts is named after BATS_WEB_CONTAINER.
   container_clean_prefix "${BATS_WEB_CONTAINER}"
+  ${BATS_CONTAINER_ENGINE} image rm -f "base-php-child:${BATS_VARIANT}-${BATS_TARGET}" >/dev/null 2>&1 || true
   ${BATS_CONTAINER_ENGINE} volume rm -f "${BATS_WEB_CONTAINER}-lock" "${BATS_WEB_CONTAINER}-log" \
     "${BATS_WEB_CONTAINER}-etc" "${BATS_WEB_CONTAINER}-fplock" >/dev/null 2>&1 || true
 }
@@ -1042,6 +1043,52 @@ CONF
 
   run ${BATS_CONTAINER_ENGINE} exec "${name}" sh -c 'ps -o user= -o comm= | sort -u'
   refute_output --partial "root"
+}
+
+# The other tests mount one file at a time into the image. This one builds an image
+# FROM it (test/child), the way limesurvey or elasticms do: an extension of its own and
+# its directive, a vhost, a pool, ini settings, the three kinds of hooks. It then runs
+# it as OpenShift does. BUILDX_BUILDER: the default builder is the one that sees the
+# local images, and the CI selects another.
+@test "[$TEST_FILE] An image built on this one works as docs/child-images.md says" {
+  local -r name="${BATS_WEB_CONTAINER}-child"
+  local -r image="base-php-child:${BATS_VARIANT}-${BATS_TARGET}"
+  local -r base="$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")"
+  local port label monitoring
+
+  run env BUILDX_BUILDER=default ${BATS_CONTAINER_ENGINE} build --tag "${image}" --build-arg BASE_IMAGE="${base}" "${BATS_TEST_DIRNAME}/child"
+  assert_success
+
+  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" --read-only --user 12345:0 \
+    --cap-drop=ALL --security-opt no-new-privileges \
+    --tmpfs /opt/etc --tmpfs /opt/sbin:rw,exec --tmpfs /app/var --tmpfs /app/tmp \
+    --publish 127.0.0.1::9000 --publish 127.0.0.1::9090 \
+    --env PHP_DBA_DEFAULT_HANDLER=inifile --env CHILD_GREETING=hello "${image}" >/dev/null
+  container_wait_for_healthy "${name}" 60 >/dev/null
+  port="$(${BATS_CONTAINER_ENGINE} port "${name}" 9000/tcp | head -1 | sed 's/.*://')"
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run curl --silent --show-error --max-time 20 --header "Host: child.test" "http://127.0.0.1:${port}/"
+  assert_output "vhost=${BATS_VARIANT}
+pool=child
+extension=dba
+directive=inifile
+ini=child
+boot=hello
+late=hello
+leaked="
+
+  # The image's own site and metrics are still there, the child's pool among them.
+  run web_status "${port}" /
+  assert_output "200"
+  run php_metrics "${monitoring}"
+  assert_line 'php_fpm_pool_up{pool="child"} 1'
+
+  # The labels that say which base a child was built on are inherited.
+  label='{{index .Config.Labels "be.smals.webtech.base.version"}}'
+  run ${BATS_CONTAINER_ENGINE} image inspect --format "${label}" "${image}"
+  assert_output "$(${BATS_CONTAINER_ENGINE} image inspect --format "${label}" "${base}")"
+  refute_output ""
 }
 
 # /opt/sbin holds rendered scripts. A noexec mount reports nothing on its own:
