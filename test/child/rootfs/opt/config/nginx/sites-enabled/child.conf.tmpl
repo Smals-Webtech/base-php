@@ -1,0 +1,15 @@
+server {
+    listen {{ .Env.NGINX_LISTEN }};
+    server_name child.test;
+
+    root /app/src/child;
+
+    include /opt/etc/nginx/conf.d/throttling-server.conf;
+
+    location / {
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+        fastcgi_param CHILD_VHOST $child_vhost;
+        fastcgi_pass unix:/app/var/run/php-fpm/child.sock;
+    }
+}
