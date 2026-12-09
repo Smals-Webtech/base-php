@@ -26,6 +26,19 @@ tracks PHP 8.4, and a backport rewrites its section rather than cherry-picking i
 
 PHP 8.5.13, a security release. **Upgrade and restart every container that serves PHP.**
 
+### Re-published on 2026-12-09
+
+Composer 2.11.4 fixes about ten security issues in the `-dev` images, which children build with.
+A new `/php-metrics` endpoint, on by default, exposes OPcache, APCu, the php-fpm pools and the
+container's cgroup CPU and memory to Prometheus, from a dedicated pool that does not take a
+worker from the application; see `docs/php-cache-sizing.md`. `PHP_METRICS_ENABLED=false` turns it
+off. PHP is unchanged.
+
+- **`composer/composer` 2.11.4**, up from 2.11.3 (dependency update).
+- `monitoring`: OPcache and APCu metrics on /php-metrics (#269).
+- `monitoring`: php-fpm pools and cgroup CPU and memory on /php-metrics (#273).
+- `apache`: pin the Apache version and let Renovate follow it (#277).
+
 ### Re-published on 2026-11-28
 
 nginx 1.30.8 fixes CVE-2026-132779, excessive CPU use with `ssl_early_data` on TLS 1.3. The image
