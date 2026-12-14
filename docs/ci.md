@@ -10,8 +10,8 @@ in [cve-response.md](cve-response.md).
 | --- | --- | --- | --- | --- | --- | --- |
 | Pull request | a pull request into `main` or `x.y` | amd64 | all 8 | read | prd: full; dev: tests tagged `dev` | no |
 | Merge | a push to `main` or `x.y` | amd64 | the 4 `-prd` | read, then written | none | no |
-| Refresh | `cache-refresh.yml`, Sundays 20:00 UTC, or by hand | amd64 + arm64 | all 8 | not read; written (amd64) | amd64: full; arm64: tests tagged `dev` | no |
-| Release | a tag, or `make build-version` | amd64 + arm64 | all 8 | not read | amd64: full; arm64: tests tagged `dev` | yes, then the `scan` job |
+| Refresh | `cache-refresh.yml`, Sundays 20:00 UTC, or by hand | amd64 + arm64 | all 8 | not read; written (amd64) | amd64: full (prd and dev); arm64: tests tagged `dev` | no |
+| Release | a tag, or `make build-version` | amd64 + arm64 | all 8 | not read | amd64: prd full, dev tagged `dev`; arm64: tests tagged `dev` | yes, then the `scan` job |
 
 - **One job per platform.** A single bake builds every target, so the stages they share (`fpm-prd`
   under nginx, apache and the dev images) are built once.
@@ -48,8 +48,12 @@ gh workflow run docker.yml --ref main -f refresh=true
 
 Tests marked `# bats test_tags=dev` cover what the dev images add over prd, plus a start-up check:
 PHP, npm, PECL, GitHub CLI and Composer versions, container health, PHP-FPM over FastCGI. They are
-the whole dev suite of a pull request and the arm64 smoke test. Tag a new test only if it belongs
-there; every test runs in full on amd64 for a release and a refresh.
+the whole dev suite of a pull request and of a release, and the arm64 smoke test. Tag a new test
+only if it belongs there. The prd suites run in full everywhere tests run, and the weekly refresh
+runs the dev suites in full too: the dev images share everything else with prd, and running both in
+full doubled the test time of a release.
+
+Each lane's log ends with its ten slowest tests (`bats --timing`), to see where the time goes.
 
 A local run is not filtered: `bats tests.web.bats` runs everything, and `--filter-tags dev` gives
 the subset. `make test-images` runs the three suites the way the CI does.
