@@ -27,12 +27,12 @@ variable "PHP_EXT_INSTALLER_VERSION" {
 
 # renovate: datasource=repology depName=alpine_3_24/apache2 versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 variable "APACHE_VERSION" {
-  default = "2.4.71"
+  default = "2.4.72"
 }
 
 # renovate: datasource=repology depName=alpine_3_24/nginx versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 variable "NGINX_VERSION" {
-  default = "1.30.8"
+  default = "1.30.9"
 }
 
 variable "NODE_VERSION" {

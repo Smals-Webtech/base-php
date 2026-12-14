@@ -119,6 +119,11 @@
       "groupSlug": null
     },
     {
+      "description": "Alpine drops the previous apache2 and nginx builds together, so a pull request bumping one of them alone does not build: one pull request for both.",
+      "matchDepNames": ["alpine_3_24/apache2", "alpine_3_24/nginx"],
+      "groupName": "Alpine web servers"
+    },
+    {
       "matchDepNames": [
         "bats-core/bats-core",
         "bats-core/bats-support",
