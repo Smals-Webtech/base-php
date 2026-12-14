@@ -57,7 +57,8 @@ jobs:
   #   pull request  amd64, all targets, the suites (dev ones narrowed to the dev tag)
   #   merge         amd64, prd targets, no suites, writes the cache
   #   refresh       amd64 + arm64, all targets, no cache, full suites (arm64: smoke), writes the cache
-  #   release       amd64 + arm64, all targets, no cache, full suites (arm64: smoke), publishes
+  #   release       amd64 + arm64, all targets, no cache, the suites (dev ones narrowed to the dev tag;
+  #                 arm64: smoke), publishes
   #
   # arm64 is built only by a release and the weekly refresh: nothing in a pull
   # request has ever broken on one platform alone, and a release that would is
@@ -152,7 +153,10 @@ jobs:
             echo "push=${push}"
             echo "merge=${merge}"
             echo "tests=$([ "${merge}" = true ] && echo false || echo true)"
-            echo "dev-filter=$([ "${EVENT}" = pull_request ] && echo true || echo false)"
+            # Only the weekly refresh runs the dev suites in full: the prd suites
+            # already cover what dev shares with prd, and running it all twice
+            # doubled the test time of a release.
+            echo "dev-filter=$([ "${refresh}" = true ] && echo false || echo true)"
             echo "platforms=${platforms}"
           } >> "${GITHUB_OUTPUT}"
           cat "${GITHUB_OUTPUT}"
@@ -353,6 +357,10 @@ jobs:
           bats-version: 1.14.0
           support-version: 0.3.0
           assert-version: 2.2.4
+          # Under $HOME: the default /usr/lib needs sudo, which the action's cache
+          # restore does not use, so every restore failed with a tar warning.
+          support-path: ${{ runner.temp }}/bats-support
+          assert-path: ${{ runner.temp }}/bats-assert
           detik-install: false
           file-install: false
 
@@ -360,7 +368,8 @@ jobs:
       # and name their containers after the variant and the target. Within a lane
       # prd runs before dev, since the cli suite creates fixed-name volumes. A
       # pull request runs the dev suites narrowed to the tests tagged `dev` --
-      # what the dev images add over prd; a release and the refresh run them all.
+      # what the dev images add over prd; a release does too, and only the weekly
+      # refresh runs them all.
       #
       # arm64 (release and refresh only) runs the same tagged subset on every
       # target, on its native runner: versions, health, FastCGI. A smoke test,
@@ -400,7 +409,7 @@ jobs:
                 filter=(--filter-tags dev)
               fi
               BATS_VARIANT=${variant} BATS_TARGET=${target} \
-                bats --jobs "${BATS_JOBS}" --print-output-on-failure "${filter[@]}" "${suite}" \
+                bats --jobs "${BATS_JOBS}" --timing --print-output-on-failure "${filter[@]}" "${suite}" \
                 >"${RUNNER_TEMP}/bats/${variant}-${target}.log" 2>&1 || status=1
             done
             return "${status}"
@@ -420,6 +429,13 @@ jobs:
             cat "${log}"
             echo "::endgroup::"
             grep -q '^not ok' "${log}" && echo "::error::$(basename "${log}" .log): $(grep -c '^not ok' "${log}") failing test(s)"
+          done
+
+          # The ten slowest tests of each lane, to see where the time goes (--timing).
+          for log in "${RUNNER_TEMP}"/bats/*.log; do
+            echo "::group::slowest $(basename "${log}" .log)"
+            sed -nE 's/^ok [0-9]+ (.*) in ([0-9]+)ms.*/\2\t\1/p' "${log}" | sort -rn | head -10
+            echo "::endgroup::"
           done
           exit "${failed}"
 
