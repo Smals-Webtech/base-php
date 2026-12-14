@@ -26,6 +26,17 @@ tracks PHP 8.4, and a backport rewrites its section rather than cherry-picking i
 
 PHP 8.5.13, a security release. **Upgrade and restart every container that serves PHP.**
 
+### Re-published on 2026-12-14
+
+Apache 2.4.72 fixes 14 CVEs, among them the critical CVE-2026-137827 in mod_http2 and use-after-free
+defects in mod_ssl; nginx 1.30.9 fixes 6, among them CVE-2026-141133, a worker memory disclosure
+through `$document_root`, which the image uses in `SCRIPT_FILENAME`. **Rebuild and restart the
+apache and nginx containers.** PHP is unchanged.
+
+- **`alpine_3_24/apache2` 2.4.72**, up from 2.4.71 (dependency update).
+- **`alpine_3_24/nginx` 1.30.9**, up from 1.30.8 (dependency update).
+- `web`: Apache 2.4.72 and nginx 1.30.9 (security) (#291).
+
 ### Re-published on 2026-12-09
 
 Composer 2.11.4 fixes about ten security issues in the `-dev` images, which children build with.
