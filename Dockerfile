@@ -110,7 +110,7 @@ ARG AWS_CLI_VERSION_ARG=2.34.63
 # renovate: datasource=repology depName=alpine_3_24/apache2 versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 ARG APACHE_VERSION_ARG=2.4.71
 # renovate: datasource=repology depName=alpine_3_24/nginx versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
-ARG NGINX_VERSION_ARG=1.30.8
+ARG NGINX_VERSION_ARG=1.30.9
 
 USER root
 

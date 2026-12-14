@@ -32,7 +32,7 @@ variable "APACHE_VERSION" {
 
 # renovate: datasource=repology depName=alpine_3_24/nginx versioning=loose extractVersion=^(?<version>.+?)(-r\d+)?$
 variable "NGINX_VERSION" {
-  default = "1.30.8"
+  default = "1.30.9"
 }
 
 variable "NODE_VERSION" {
