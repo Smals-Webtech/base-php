@@ -89,7 +89,7 @@ test-images: ## test-images [TARGET=prd|dev] [JOBS=4] : run the cli, apache and 
 	@mkdir -p test/.logs; cd test; pids=""; \
 	 for v in cli apache nginx; do \
 	   s=tests.web.bats; [ "$$v" = cli ] && s=tests.cli.bats; \
-	   BATS_VARIANT=$$v BATS_TARGET=$(TARGET) bats --jobs $(JOBS) --print-output-on-failure $$s \
+	   BATS_VARIANT=$$v BATS_TARGET=$(TARGET) bats --jobs $(JOBS) --timing --print-output-on-failure $$s \
 	     > .logs/$$v-$(TARGET).log 2>&1 & pids="$$pids $$!"; \
 	 done; \
 	 failed=0; for p in $$pids; do wait $$p || failed=1; done; \
