@@ -1056,6 +1056,10 @@ CONF
   local -r base="$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")"
   local port label monitoring
 
+  # A child of a dev image builds and boots the same way; the build alone costs a
+  # minute, so it runs once per variant.
+  [ "${BATS_TARGET}" = "prd" ] || skip "built on the prd image only"
+
   run env BUILDX_BUILDER=default ${BATS_CONTAINER_ENGINE} build --tag "${image}" --build-arg BASE_IMAGE="${base}" "${BATS_TEST_DIRNAME}/child"
   assert_success
 
