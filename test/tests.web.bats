@@ -101,6 +101,126 @@ setup_file() {
   web_put "${BATS_WEB_CONTAINER}" .well-known/probe.txt <<<'well-known ok'
 }
 
+# Three containers carry the hooks and settings of the tests below, so that
+# fourteen tests boot three containers rather than fourteen. The first test that
+# needs them starts them (fixtures_up), so a run narrowed to other tests -- the
+# dev tag, the arm64 smoke test -- boots none. Every hook writes or logs something of its own,
+# so they do not see each other's effects.
+#
+# hooks: late hooks and a boot hook, started once.
+# restart: a boot hook and two late hooks on a tmpfs /opt/etc, restarted once,
+# as an OpenShift pod whose emptyDir is lost while its /app/var is kept.
+hook_fixtures_start() {
+  local -r dir="${BATS_FILE_TMPDIR}/hooks"
+  local -r hooks="${BATS_WEB_CONTAINER}-hooks"
+  local -r restart="${BATS_WEB_CONTAINER}-restart"
+  local -r tuned="${BATS_WEB_CONTAINER}-tuned"
+  local -r image="$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")"
+  local -r late=/opt/bin/container-entrypoint.d
+  mkdir -p "${dir}"
+
+  # hooks
+  printf '#!/bin/bash\ntest -s /opt/etc/supervisord.conf && echo "boot saw the base rendering"\ntouch /app/tmp/boot-done\n' >"${dir}/boot-order.sh"
+  printf '#!/bin/bash\ntest -e /app/tmp/boot-done && echo "late saw boot.d"\n' >"${dir}/late-order.sh"
+  printf '#!/bin/bash\nexport HOOK_INJECTED=yes\n' >"${dir}/export.sh"
+  cat >"${dir}/helpers.sh" <<'HOOK'
+#!/bin/bash
+for helper in log require-writable require-executable apply-template create-symlink; do
+	type "${helper}" >/dev/null 2>&1 || { echo "hook: ${helper} is missing"; exit 1; }
+done
+require-writable /app/tmp
+log "INFO" "hook: the parent helpers are available"
+HOOK
+  cat >"${dir}/cleanup-list.sh" <<'HOOK'
+#!/bin/bash
+for var in PHP_MEMORY_LIMIT AWS_SECRET_ACCESS_KEY; do
+	[[ ":${CLEANUP_VAR_LIST}:" == *":${var}:"* ]] || { echo "hook: ${var} is not in CLEANUP_VAR_LIST"; exit 1; }
+done
+echo "hook: the cleanup list names the image settings"
+HOOK
+  printf 'memory={{ .Env.PHP_MEMORY_LIMIT }}\n' >"${dir}/app.conf.tmpl"
+  printf '#!/bin/bash\napply-template /opt/config/app.conf.tmpl /opt/etc/app.conf\n' >"${dir}/render.sh"
+  printf '  MY APP    v2\n  two  runs  here\n' >"${dir}/child-motd"
+  printf '#!/bin/bash\nprint-banner /opt/config/child-motd\n' >"${dir}/banner.sh"
+
+  # restart
+  printf '#!/bin/bash\nmkdir -p /opt/etc/child\necho rendered > /opt/etc/child/app.conf\necho "boot hook ran"\n' >"${dir}/boot-every.sh"
+  printf '#!/bin/bash\necho "late hook ran"\n' >"${dir}/late-once.sh"
+  printf '#!/bin/bash\nAPP_INIT_LOCK=/tmp/hijacked\necho "clobber hook ran"\n' >"${dir}/clobber.sh"
+
+  chmod +x "${dir}"/*.sh
+  container_clean "${hooks}"
+  container_clean "${restart}"
+
+  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${hooks}" \
+    --publish 127.0.0.1::9000 \
+    --env PHP_MEMORY_LIMIT=256M \
+    --volume "${dir}/boot-order.sh:${late}/boot.d/10-boot.sh:ro" \
+    --volume "${dir}/late-order.sh:${late}/10-late.sh:ro" \
+    --volume "${dir}/export.sh:${late}/10-export.sh:ro" \
+    --volume "${dir}/helpers.sh:${late}/10-helpers.sh:ro" \
+    --volume "${dir}/cleanup-list.sh:${late}/10-cleanup-list.sh:ro" \
+    --volume "${dir}/app.conf.tmpl:/opt/config/app.conf.tmpl:ro" \
+    --volume "${dir}/render.sh:${late}/10-render.sh:ro" \
+    --volume "${dir}/child-motd:/opt/config/child-motd:ro" \
+    --volume "${dir}/banner.sh:${late}/10-banner.sh:ro" \
+    "${image}" >/dev/null
+
+  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${restart}" \
+    --tmpfs /opt/etc:rw,mode=1777 \
+    --volume "${dir}/boot-every.sh:${late}/boot.d/10-render.sh:ro" \
+    --volume "${dir}/late-once.sh:${late}/10-once.sh:ro" \
+    --volume "${dir}/clobber.sh:${late}/10-clobber.sh:ro" \
+    "${image}" >/dev/null
+
+  # tuned: the settings and templates an operator adds, read by tests that only
+  # look at the result. Each reads its own part: the memory limit, the pool
+  # size, the slowlog, an extra pool, a logrotate stanza.
+  cat >"${dir}/myapp.conf.tmpl" <<'TMPL'
+/app/var/log/myapp/*.log {
+    size 10M
+    rotate 3
+{{- range (datasource "options") }}
+    {{ . }}
+{{- end }}
+}
+TMPL
+  container_clean "${tuned}"
+  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${tuned}" \
+    --publish 127.0.0.1::9000 --publish 127.0.0.1::9090 \
+    --env PHP_MEMORY_LIMIT=512M \
+    --env PHP_FPM_PM_MAX_CHILDREN=7 \
+    --env PHP_FPM_REQUEST_SLOWLOG_TIMEOUT=1s \
+    --volume "${BATS_TEST_DIRNAME%/}/fixtures/extra-pool.conf.tmpl:/opt/config/php/php-fpm.d/extra.conf.tmpl:ro" \
+    --volume "${dir}/myapp.conf.tmpl:/opt/config/logrotate/logrotate.d/myapp.conf.tmpl:ro" \
+    "${image}" >/dev/null
+
+  container_wait_for_healthy "${restart}" 60 >/dev/null
+  ${BATS_CONTAINER_ENGINE} restart "${restart}" >/dev/null
+  container_wait_for_healthy "${hooks}" 60 >/dev/null
+  container_wait_for_healthy "${tuned}" 60 >/dev/null
+  container_wait_for_healthy "${restart}" 60 >/dev/null
+
+}
+
+# Start the fixtures once per suite, whichever of the parallel tests asks first,
+# and name them and their ports for the calling test.
+fixtures_up() {
+  local -r lock="${BATS_FILE_TMPDIR}/fixtures.lock" up="${BATS_FILE_TMPDIR}/fixtures.up"
+  (
+    flock 9
+    [ -e "${up}" ] || { hook_fixtures_start && touch "${up}"; }
+  ) 9>"${lock}"
+  [ -e "${up}" ] || return 1
+
+  BATS_HOOKS_CONTAINER="${BATS_WEB_CONTAINER}-hooks"
+  BATS_RESTART_CONTAINER="${BATS_WEB_CONTAINER}-restart"
+  BATS_TUNED_CONTAINER="${BATS_WEB_CONTAINER}-tuned"
+  BATS_HOOKS_PORT="$(${BATS_CONTAINER_ENGINE} port "${BATS_HOOKS_CONTAINER}" 9000/tcp | head -1 | sed 's/.*://')"
+  BATS_TUNED_PORT="$(${BATS_CONTAINER_ENGINE} port "${BATS_TUNED_CONTAINER}" 9000/tcp | head -1 | sed 's/.*://')"
+  BATS_TUNED_MONITORING_PORT="$(${BATS_CONTAINER_ENGINE} port "${BATS_TUNED_CONTAINER}" 9090/tcp | head -1 | sed 's/.*://')"
+}
+
 teardown_file() {
   # Every container a test starts is named after BATS_WEB_CONTAINER.
   container_clean_prefix "${BATS_WEB_CONTAINER}"
@@ -134,14 +254,10 @@ teardown_file() {
 }
 
 @test "[$TEST_FILE] PHP_MEMORY_LIMIT reaches php-fpm" {
-  local -r container="${BATS_WEB_CONTAINER}-memory"
-  local port
-
-  port="$(web_container_start "${container}" --env PHP_MEMORY_LIMIT=512M)"
+  fixtures_up
 
   # Nothing may run between `run` and the assertion: any command resets $output.
-  # The container is removed in teardown_file.
-  run web_php "${container}" "${port}" '<?php echo ini_get("memory_limit");'
+  run web_php "${BATS_TUNED_CONTAINER}" "${BATS_TUNED_PORT}" '<?php echo ini_get("memory_limit");'
   assert_line "512M"
 }
 
@@ -157,12 +273,9 @@ teardown_file() {
 # way -- and would start leaking in silence: from the outside, "overridable" and
 # "overridable and leaking" look the same until you ask for both at once.
 @test "[$TEST_FILE] An ini override does not reach the application environment" {
-  local -r container="${BATS_WEB_CONTAINER}-inienv"
-  local port
+  fixtures_up
 
-  port="$(web_container_start "${container}" --env PHP_MEMORY_LIMIT=512M)"
-
-  run web_php "${container}" "${port}" \
+  run web_php "${BATS_TUNED_CONTAINER}" "${BATS_TUNED_PORT}" \
     '<?php echo "limit=", ini_get("memory_limit"), " env=", getenv("PHP_MEMORY_LIMIT") ?: "(absent)";'
   assert_line "limit=512M env=(absent)"
 }
@@ -354,17 +467,13 @@ php_metrics() {
 # /status?openmetrics) has something to be divided by. memory_limit is the one the
 # application pool uses, not the 32M the monitoring pool runs with.
 @test "[$TEST_FILE] /php-metrics reports the size of the application pool" {
-  local -r name="${BATS_WEB_CONTAINER}-poolsize"
-  local monitoring
+  fixtures_up
 
-  web_container_start "${name}" --env PHP_FPM_PM_MAX_CHILDREN=7 --env PHP_MEMORY_LIMIT=256M >/dev/null
-  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
-
-  run php_metrics "${monitoring}"
+  run php_metrics "${BATS_TUNED_MONITORING_PORT}"
   assert_success
   assert_line 'php_fpm_pool_info{pool="www",pm="ondemand"} 1'
   assert_line 'php_fpm_pool_max_children{pool="www"} 7'
-  assert_line 'php_fpm_pool_memory_limit_bytes{pool="www"} 268435456'
+  assert_line 'php_fpm_pool_memory_limit_bytes{pool="www"} 536870912'
   assert_line 'php_fpm_pool_up{pool="www"} 1'
   assert_line --regexp '^php_fpm_pool_idle_processes\{pool="www"\} [1-9][0-9]*$'
 }
@@ -372,14 +481,9 @@ php_metrics() {
 # A pool a child image adds, one per site or instance, is found on its own, with its own
 # size, memory_limit and load.
 @test "[$TEST_FILE] /php-metrics finds and reports every php-fpm pool" {
-  local -r name="${BATS_WEB_CONTAINER}-pools"
-  local monitoring
+  fixtures_up
 
-  web_container_start "${name}" \
-    --volume "${BATS_TEST_DIRNAME%/}/fixtures/extra-pool.conf.tmpl:/opt/config/php/php-fpm.d/extra.conf.tmpl:ro" >/dev/null
-  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
-
-  run php_metrics "${monitoring}"
+  run php_metrics "${BATS_TUNED_MONITORING_PORT}"
   assert_success
   assert_line 'php_fpm_pool_up{pool="www"} 1'
   assert_line 'php_fpm_pool_info{pool="extra",pm="static"} 1'
@@ -1246,26 +1350,15 @@ leaked="
 # APP_INIT_LOCK sent the run-once fingerprint somewhere else and left the real
 # marker unwritten -- which silently re-ran every hook on every start.
 @test "[$TEST_FILE] A hook cannot redirect the run-once marker" {
-  local -r name="${BATS_WEB_CONTAINER}-hooklock"
-  local -r hook="${BATS_TEST_TMPDIR}/10-clobber.sh"
-
-  printf '#!/bin/bash\nAPP_INIT_LOCK=/tmp/hijacked\necho "hook ran"\n' >"${hook}"
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-clobber.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  ${BATS_CONTAINER_ENGINE} restart "${name}" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
+  fixtures_up
 
   # The marker survived, so the second boot skipped the hook.
-  run ${BATS_CONTAINER_ENGINE} exec "${name}" sh -c \
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_RESTART_CONTAINER}" sh -c \
     'test -s /app/var/lock/appinit && echo marker-written'
   assert_output "marker-written"
 
-  run ${BATS_CONTAINER_ENGINE} logs "${name}"
-  assert_equal "$(grep -c 'hook ran' <<<"${output}")" "1"
+  run ${BATS_CONTAINER_ENGINE} logs "${BATS_RESTART_CONTAINER}"
+  assert_equal "$(grep -c 'clobber hook ran' <<<"${output}")" "1"
 }
 
 # Late hooks run once per /app/var, so a child image that rendered its own
@@ -1274,27 +1367,12 @@ leaked="
 # boot.d runs at every start. A tmpfs /opt/etc is emptied by a restart, while
 # the container's /app/var is kept, which is exactly that situation.
 @test "[$TEST_FILE] A boot hook runs at every start, a late hook once" {
-  local -r name="${BATS_WEB_CONTAINER}-boot"
-  local -r boot="${BATS_TEST_TMPDIR}/10-render.sh"
-  local -r late="${BATS_TEST_TMPDIR}/10-once.sh"
+  fixtures_up
 
-  printf '#!/bin/bash\nmkdir -p /opt/etc/child\necho rendered > /opt/etc/child/app.conf\necho "boot hook ran"\n' >"${boot}"
-  printf '#!/bin/bash\necho "late hook ran"\n' >"${late}"
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --tmpfs /opt/etc:rw,mode=1777 \
-    --volume "${boot}:/opt/bin/container-entrypoint.d/boot.d/10-render.sh:ro" \
-    --volume "${late}:/opt/bin/container-entrypoint.d/10-once.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  ${BATS_CONTAINER_ENGINE} restart "${name}" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} exec "${name}" cat /opt/etc/child/app.conf
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_RESTART_CONTAINER}" cat /opt/etc/child/app.conf
   assert_output "rendered"
 
-  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  run ${BATS_CONTAINER_ENGINE} logs "${BATS_RESTART_CONTAINER}"
   assert_equal "$(grep -c 'boot hook ran' <<<"${output}")" "2"
   assert_equal "$(grep -c 'late hook ran' <<<"${output}")" "1"
 }
@@ -1303,20 +1381,9 @@ leaked="
 # late hook -- a migration using a console wrapper, say -- sees what boot.d
 # rendered.
 @test "[$TEST_FILE] A boot hook runs after the base rendering and before the late hooks" {
-  local -r name="${BATS_WEB_CONTAINER}-bootorder"
-  local -r boot="${BATS_TEST_TMPDIR}/10-boot.sh"
-  local -r late="${BATS_TEST_TMPDIR}/10-late.sh"
+  fixtures_up
 
-  printf '#!/bin/bash\ntest -s /opt/etc/supervisord.conf && echo "boot saw the base rendering"\ntouch /app/tmp/boot-done\n' >"${boot}"
-  printf '#!/bin/bash\ntest -e /app/tmp/boot-done && echo "late saw boot.d"\n' >"${late}"
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --volume "${boot}:/opt/bin/container-entrypoint.d/boot.d/10-boot.sh:ro" \
-    --volume "${late}:/opt/bin/container-entrypoint.d/10-late.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  run ${BATS_CONTAINER_ENGINE} logs "${BATS_HOOKS_CONTAINER}"
   assert_output --partial "boot saw the base rendering"
   assert_output --partial "late saw boot.d"
 }
@@ -1382,16 +1449,9 @@ leaked="
 # contract: the place to put a variable in the application's environment is an
 # early hook, which is sourced.
 @test "[$TEST_FILE] A variable exported by a late hook does not reach the application" {
-  local -r name="${BATS_WEB_CONTAINER}-hookenv"
-  local -r hook="${BATS_TEST_TMPDIR}/10-export.sh"
-  local port
+  fixtures_up
 
-  printf '#!/bin/bash\nexport HOOK_INJECTED=yes\n' >"${hook}"
-
-  port="$(web_container_start "${name}" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-export.sh:ro")"
-
-  run web_php "${name}" "${port}" '<?php echo getenv("HOOK_INJECTED") ?: "(absent)";'
+  run web_php "${BATS_HOOKS_CONTAINER}" "${BATS_HOOKS_PORT}" '<?php echo getenv("HOOK_INJECTED") ?: "(absent)";'
   assert_line "(absent)"
 }
 
@@ -1401,24 +1461,9 @@ leaked="
 # at boot. BASH_ENV hands the functions back without handing back the scope:
 # the assertions above still hold.
 @test "[$TEST_FILE] A late hook can use the entrypoint helper functions" {
-  local -r name="${BATS_WEB_CONTAINER}-hookfn"
-  local -r hook="${BATS_TEST_TMPDIR}/10-helpers.sh"
+  fixtures_up
 
-  cat >"${hook}" <<'HOOK'
-#!/bin/bash
-for helper in log require-writable require-executable apply-template create-symlink; do
-	type "${helper}" >/dev/null 2>&1 || { echo "hook: ${helper} is missing"; exit 1; }
-done
-require-writable /app/tmp
-log "INFO" "hook: the parent helpers are available"
-HOOK
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-helpers.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  run ${BATS_CONTAINER_ENGINE} logs "${BATS_HOOKS_CONTAINER}"
   assert_output --partial "hook: the parent helpers are available"
   refute_output --partial "is missing"
 }
@@ -1429,25 +1474,12 @@ HOOK
 # included. It gets the list of what the cleanup removes, to leave them out; the
 # list itself stays out of the application.
 @test "[$TEST_FILE] A late hook receives the list of variables the image cleans" {
-  local -r name="${BATS_WEB_CONTAINER}-hookcleanup"
-  local -r hook="${BATS_TEST_TMPDIR}/10-cleanup-list.sh"
-  local port
+  fixtures_up
 
-  cat >"${hook}" <<'HOOK'
-#!/bin/bash
-for var in PHP_MEMORY_LIMIT AWS_SECRET_ACCESS_KEY; do
-	[[ ":${CLEANUP_VAR_LIST}:" == *":${var}:"* ]] || { echo "hook: ${var} is not in CLEANUP_VAR_LIST"; exit 1; }
-done
-echo "hook: the cleanup list names the image settings"
-HOOK
-
-  port="$(web_container_start "${name}" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-cleanup-list.sh:ro")"
-
-  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  run ${BATS_CONTAINER_ENGINE} logs "${BATS_HOOKS_CONTAINER}"
   assert_output --partial "hook: the cleanup list names the image settings"
 
-  run web_php "${name}" "${port}" '<?php echo getenv("CLEANUP_VAR_LIST") === false ? "(absent)" : "present";'
+  run web_php "${BATS_HOOKS_CONTAINER}" "${BATS_HOOKS_PORT}" '<?php echo getenv("CLEANUP_VAR_LIST") === false ? "(absent)" : "present";'
   assert_line "(absent)"
 }
 
@@ -1462,21 +1494,9 @@ HOOK
 # only what is set and lets php.ini supply the rest, so a directive nobody
 # overrode has no value to read here. Ask PHP for the effective one.
 @test "[$TEST_FILE] A late hook can render its own template with apply-template" {
-  local -r name="${BATS_WEB_CONTAINER}-hooktmpl"
-  local -r hook="${BATS_TEST_TMPDIR}/10-render.sh"
-  local -r tmpl="${BATS_TEST_TMPDIR}/app.conf.tmpl"
+  fixtures_up
 
-  printf 'memory={{ .Env.PHP_MEMORY_LIMIT }}\n' >"${tmpl}"
-  printf '#!/bin/bash\napply-template /opt/config/app.conf.tmpl /opt/etc/app.conf\n' >"${hook}"
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --env PHP_MEMORY_LIMIT=256M \
-    --volume "${tmpl}:/opt/config/app.conf.tmpl:ro" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-render.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} exec "${name}" cat /opt/etc/app.conf
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_HOOKS_CONTAINER}" cat /opt/etc/app.conf
   assert_line "memory=256M"
 }
 
@@ -1485,21 +1505,11 @@ HOOK
 # art against a collapsing log viewer without it having to know that no-break
 # spaces, or web consoles, are involved.
 @test "[$TEST_FILE] A child image can print its own banner" {
-  local -r name="${BATS_WEB_CONTAINER}-banner"
-  local -r motd="${BATS_TEST_TMPDIR}/child-motd"
-  local -r hook="${BATS_TEST_TMPDIR}/10-banner.sh"
+  fixtures_up
+
   local banner
 
-  printf '  MY APP    v2\n  two  runs  here\n' >"${motd}"
-  printf '#!/bin/bash\nprint-banner /opt/config/child-motd\n' >"${hook}"
-
-  ${BATS_CONTAINER_ENGINE} run --pull=never --detach ${BATS_FAST_HEALTH} --name "${name}" \
-    --volume "${motd}:/opt/config/child-motd:ro" \
-    --volume "${hook}:/opt/bin/container-entrypoint.d/10-banner.sh:ro" \
-    "$(image_tag "${BATS_VARIANT}" "${BATS_TARGET}")" >/dev/null
-  container_wait_for_healthy "${name}" 60 >/dev/null
-
-  banner="$(${BATS_CONTAINER_ENGINE} logs "${name}" 2>&1 |
+  banner="$(${BATS_CONTAINER_ENGINE} logs "${BATS_HOOKS_CONTAINER}" 2>&1 |
     sed -e 's/\x1b\[[0-9;]*m//g' -e '/MY APP/,/two/!d')"
 
   # The child's art is there, and carries no collapsible run of its own.
@@ -1620,13 +1630,11 @@ HOOK
 # slowlog on grew one unbounded file on the very volume every other log was being
 # rotated on. Measured on 8.5.9: 60 MB untouched while app.log rotated.
 @test "[$TEST_FILE] The php-fpm slowlog is covered by the rotation glob" {
-  local -r name="${BATS_WEB_CONTAINER}-slowlog"
+  fixtures_up
 
-  web_container_start "${name}" --env PHP_FPM_REQUEST_SLOWLOG_TIMEOUT=1s >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} exec "${name}" sh -c \
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_TUNED_CONTAINER}" sh -c \
     ': > "$(sed -n "s/^slowlog *= *//p" /opt/etc/php/php-fpm.d/base-php.conf)"
-     logrotate --debug --state /tmp/rotate-probe /opt/etc/logrotate.conf 2>&1'
+     logrotate --debug --state /tmp/rotate-probe-slowlog /opt/etc/logrotate.conf 2>&1'
   assert_output --partial "considering log /app/var/log/php-fpm-slow.log"
 }
 
@@ -1634,27 +1642,13 @@ HOOK
 # always possible in principle -- but nothing rendered one, and the README
 # described a flexibility that did not exist.
 @test "[$TEST_FILE] A logrotate template mounted by the operator is rendered" {
-  local -r name="${BATS_WEB_CONTAINER}-stanza"
-  local -r tmpl="${BATS_TEST_TMPDIR}/myapp.conf.tmpl"
+  fixtures_up
 
-  # Uses the options datasource, to prove a stanza can reuse the shared policy.
-  cat >"${tmpl}" <<'TMPL'
-/app/var/log/myapp/*.log {
-    size 10M
-    rotate 3
-{{- range (datasource "options") }}
-    {{ . }}
-{{- end }}
-}
-TMPL
-
-  web_container_start "${name}" \
-    --volume "${tmpl}:/opt/config/logrotate/logrotate.d/myapp.conf.tmpl:ro" >/dev/null
-
-  run ${BATS_CONTAINER_ENGINE} exec "${name}" sh -c \
+  # The stanza uses the options datasource, to prove it can reuse the shared policy.
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_TUNED_CONTAINER}" sh -c \
     'mkdir -p /app/var/log/myapp && : > /app/var/log/myapp/x.log
      grep -q compress /opt/etc/logrotate.d/myapp.conf && echo options-applied
-     logrotate --debug --state /tmp/rotate-probe /opt/etc/logrotate.conf 2>&1'
+     logrotate --debug --state /tmp/rotate-probe-stanza /opt/etc/logrotate.conf 2>&1'
   assert_output --partial "options-applied"
   assert_output --partial "considering log /app/var/log/myapp/x.log"
 }
