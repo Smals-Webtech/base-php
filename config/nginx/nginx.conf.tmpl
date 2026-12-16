@@ -38,7 +38,9 @@ http {
     # endpoint, not per scraper. 2 a second with a burst of 5 leaves room for a pair of
     # Prometheus replicas and a manual curl; a client in a loop gets 429 from nginx and
     # never reaches PHP.
-    limit_req_zone "php-metrics" zone=php_metrics:64k rate=2r/s;
+    # The zone holds that single key, but nginx refuses to start on a zone under 8
+    # memory pages: 128k on a Raspberry Pi 5 (16 KiB pages), 512k with 64 KiB pages.
+    limit_req_zone "php-metrics" zone=php_metrics:1m rate=2r/s;
 {{- end }}
 
 {{- if ne .Env.NGINX_REAL_IP_ENABLED "false" }}
