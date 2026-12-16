@@ -569,6 +569,27 @@ php_metrics() {
   assert_output "200"
 }
 
+# nginx refuses to start on a limit_req or cache zone smaller than 8 memory pages. The
+# hosts these suites run on have 4 KiB pages, where 32k is enough; a Raspberry Pi 5 has
+# 16 KiB ones and some arm64 servers 64 KiB. So the sizes are read, not tried: 512k.
+@test "[$TEST_FILE] Every nginx shared memory zone fits hosts with large memory pages" {
+  [ "${BATS_VARIANT}" = nginx ] || skip "shared memory zones are nginx's"
+  local zones zone size
+
+  zones="$(${BATS_CONTAINER_ENGINE} exec "${BATS_WEB_CONTAINER}" nginx -T -c /opt/etc/nginx/nginx.conf 2>/dev/null |
+    grep -vE '^[[:space:]]*#' | grep -oE 'zone=[A-Za-z0-9_-]+:[0-9]+[kKmM]?')"
+  grep -q '^zone=php_metrics:' <<<"${zones}"
+
+  for zone in ${zones}; do
+    size="${zone##*:}"
+    case "${size}" in
+      *[kK]) size=$((${size%?} * 1024)) ;;
+      *[mM]) size=$((${size%?} * 1024 * 1024)) ;;
+    esac
+    [ "${size}" -ge $((512 * 1024)) ] || fail "${zone} is under 512k"
+  done
+}
+
 # Seen from the host through the published port, the client is the bridge
 # gateway: outside 127.0.0.1/32, so refused, while a scrape from inside the
 # container (a sidecar, over localhost) is not.
