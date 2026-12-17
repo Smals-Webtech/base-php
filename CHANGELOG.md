@@ -22,6 +22,33 @@ tracks PHP 8.4, and a backport rewrites its section rather than cherry-picking i
 
 ## [Unreleased]
 
+## [8.5.14]
+
+PHP 8.5.14, a security release. **Upgrade and restart every container that serves PHP.**
+
+The nginx variant starts again on hosts with 16 KiB or 64 KiB memory pages, such as a Raspberry
+Pi 5: the zone of `/php-metrics` was too small there, and nginx refused to start.
+
+### Security
+
+- **PHP 8.5.14** fixes 15 vulnerabilities, 5 of them critical. The image is not exposed to the
+  critical ones by default: CVE-2026-151113 and CVE-2026-150630 need `mod_php` (the image runs
+  php-fpm), CVE-2026-150691 needs the JIT (off), CVE-2026-128988 and CVE-2026-151070 need a legacy
+  character set. The ones that matter most here:
+  - php-fpm: temporary files left by aborted requests can fill the disk (CVE-2024-8928);
+  - an XSS on the php-fpm status page (CVE-2026-150387), which the image serves as
+    `/real-time-status` on its monitoring port;
+  - an OPcache crash (CVE-2026-150690) and `DateTimeZone::getTransitions()` (CVE-2026-150739).
+
+### Changed
+
+- **`php` 8.5.14**, up from 8.5.13 (dependency update).
+
+### Fixed
+
+- `nginx`: start on hosts with 16 KiB memory pages (#297).
+- `php`: 8.5.14 (security release) (#299).
+
 ## [8.5.13]
 
 PHP 8.5.13, a security release. **Upgrade and restart every container that serves PHP.**
