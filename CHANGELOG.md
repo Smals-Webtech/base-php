@@ -22,6 +22,13 @@ tracks PHP 8.4, and a backport rewrites its section rather than cherry-picking i
 
 ## [Unreleased]
 
+### Changed
+
+- APCu 5.2.0 replaces `apc.smart` with `apc.expunge_threshold`. When less than that share of its
+  memory (0.5 % by default) is free after the expired entries are removed, APCu empties the whole
+  cache. `PHP_APC_SMART` no longer configures anything: the startup log names it, and it reaches the
+  application. Watch `php_apcu_expunges_total` after the upgrade.
+
 ## [8.5.14]
 
 PHP 8.5.14, a security release. **Upgrade and restart every container that serves PHP.**
