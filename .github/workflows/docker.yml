@@ -591,7 +591,7 @@ jobs:
       # One category per variant: GitHub indexes code-scanning results by category, so four uploads
       # sharing one would overwrite each other and the tab would only ever show the last variant.
       - name: Upload SARIF to GitHub Security
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy.sarif
           category: trivy-${{ matrix.variant }}
