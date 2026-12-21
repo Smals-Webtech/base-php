@@ -5,6 +5,7 @@ apc.coredump_unmap
 apc.enable_cli
 apc.enabled
 apc.entries_hint
+apc.expunge_threshold
 apc.gc_ttl
 apc.mmap_file_mask
 apc.mmap_hugepage_size
@@ -12,7 +13,6 @@ apc.preload_path
 apc.serializer
 apc.shm_size
 apc.slam_defense
-apc.smart
 apc.ttl
 apc.use_request_time
 arg_separator.input
