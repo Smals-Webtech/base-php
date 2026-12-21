@@ -71,7 +71,7 @@ variable "OPENTELEMETRY_VERSION" {
 
 # renovate: datasource=github-releases depName=hairyhenderson/gomplate versioning=semver extractVersion=^v(?<version>.+)$
 variable "GOMPLATE_VERSION" {
-  default = "5.3.1"
+  default = "5.3.2"
 }
 
 variable "DOCKER_IMAGE_NAME" {
