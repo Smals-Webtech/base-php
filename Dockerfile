@@ -9,7 +9,7 @@ ARG NODE_VERSION_ARG=22
 # renovate: datasource=github-releases depName=composer/composer versioning=semver
 ARG COMPOSER_VERSION_ARG=2.11.4
 # renovate: datasource=github-releases depName=hairyhenderson/gomplate versioning=semver extractVersion=^v(?<version>.+)$
-ARG GOMPLATE_VERSION_ARG=5.3.1
+ARG GOMPLATE_VERSION_ARG=5.3.2
 # The four extensions that come from PECL, pinned (see the install step of fpm-prd).
 # renovate: datasource=custom.pecl depName=apcu
 ARG APCU_VERSION_ARG=5.2.0
