@@ -51,7 +51,7 @@ variable "AWS_CLI_VERSION" {
 
 # renovate: datasource=custom.pecl depName=apcu
 variable "APCU_VERSION" {
-  default = "5.1.28"
+  default = "5.2.0"
 }
 
 # renovate: datasource=custom.pecl depName=redis

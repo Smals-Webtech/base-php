@@ -12,7 +12,7 @@ ARG COMPOSER_VERSION_ARG=2.11.4
 ARG GOMPLATE_VERSION_ARG=5.3.2
 # The four extensions that come from PECL, pinned (see the install step of fpm-prd).
 # renovate: datasource=custom.pecl depName=apcu
-ARG APCU_VERSION_ARG=5.1.28
+ARG APCU_VERSION_ARG=5.2.0
 # renovate: datasource=custom.pecl depName=redis
 ARG REDIS_VERSION_ARG=6.3.0
 # renovate: datasource=custom.pecl depName=xdebug
