@@ -56,7 +56,7 @@ variable "APCU_VERSION" {
 
 # renovate: datasource=custom.pecl depName=redis
 variable "REDIS_VERSION" {
-  default = "6.3.0"
+  default = "6.4.0"
 }
 
 # renovate: datasource=custom.pecl depName=xdebug
