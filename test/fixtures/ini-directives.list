@@ -258,6 +258,7 @@ redis.session.compression_level
 redis.session.early_refresh
 redis.session.lock_expire
 redis.session.lock_failure_readonly
+redis.session.lock_release_cmd
 redis.session.lock_retries
 redis.session.lock_wait_time
 redis.session.locking_enabled
