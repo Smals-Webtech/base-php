@@ -14,7 +14,7 @@ ARG GOMPLATE_VERSION_ARG=5.3.3
 # renovate: datasource=custom.pecl depName=apcu
 ARG APCU_VERSION_ARG=5.2.0
 # renovate: datasource=custom.pecl depName=redis
-ARG REDIS_VERSION_ARG=6.3.0
+ARG REDIS_VERSION_ARG=6.4.0
 # renovate: datasource=custom.pecl depName=xdebug
 ARG XDEBUG_VERSION_ARG=3.5.3
 # renovate: datasource=custom.pecl depName=opentelemetry
