@@ -20,8 +20,9 @@
 #   A squash merge carries the title in its subject, "title (#N)"; a merge commit carries it in its
 #   body, after "Merge pull request #N from ...". Any other commit on the first-parent line (a
 #   rebase merge, a direct commit) is listed as "not recorded", for a line to be written by hand.
-# Anything already written under [Unreleased] by hand is kept. Nothing is committed: read the
-# result (git diff CHANGELOG.md), add prose if you want to, then `make release` or `make retag`.
+# Anything already written under [Unreleased] by hand is kept, and a pull request it names, as (#N)
+# or (#M, #N), is not added again. Nothing is committed: read the result (git diff CHANGELOG.md),
+# add prose if you want to, then `make release` or `make retag`.
 set -euo pipefail
 
 version=${1:?usage: release-prepare.sh x.y.z[+suffix] [--retag]}
@@ -71,14 +72,20 @@ else
 fi
 echo "changes since ${since}"
 
-# Adds <entry> under <heading> in [Unreleased], unless a line with the same (#N) is there already.
+# Whether [Unreleased] has a line for pull request <N> already, under any heading: "(#N)", or
+# "(#M, #N)" for a line that covers several.
+recorded() {
+	awk '/^## \[Unreleased\]/ { inside = 1; next } inside && /^## \[/ { exit } inside' "${file}" |
+		grep -E "\((#[0-9]+, )*#$1(, #[0-9]+)*\)" >/dev/null
+}
+
+# Adds <entry> under <heading> in [Unreleased].
 add_entry() {
 	local heading=$1 entry=$2
-	awk -v heading="### ${heading}" -v entry="${entry}" -v key="${3:-}" '
+	awk -v heading="### ${heading}" -v entry="${entry}" '
 		function flush() { if (!done) { print heading; print ""; print entry; print ""; done = 1 } }
 		/^## \[Unreleased\]/ { inside = 1; print; next }
 		inside && /^## \[/ { flush(); inside = 0 }
-		inside && key != "" && index($0, key) { done = 1 }
 		inside && $0 == heading { print; found = 1; next }
 		inside && found && !done && /^$/ { print; print entry; done = 1; next }
 		{ print }
@@ -120,8 +127,12 @@ while IFS=$'\x1f' read -r -d $'\x1e' sha subject body; do
 		;;
 	*) continue ;;
 	esac
+	if recorded "${pr}"; then
+		echo "already there: #${pr}" >&2
+		continue
+	fi
 	entry="- ${scope:+\`${scope}\`: }${text} (#${pr})."
-	add_entry "${heading}" "${entry}" "(#${pr})"
+	add_entry "${heading}" "${entry}"
 	echo "added: ${entry}" >&2
 done < <(git log --first-parent --format='%H%x1f%s%x1f%b%x1e' "${since}..HEAD")
 

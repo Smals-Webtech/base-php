@@ -51,7 +51,8 @@ pushed all the same and `make release-refresh VERSION=x.y.z` finishes the job.
 - one line per pull request merged since the previous tag of the same major line, from its title:
   `feat` under Added, `fix` under Fixed, `perf`, `refactor` and `revert` under Changed. A squash
   merge has the title in its subject, a merge commit in its body. `chore`, `ci`, `docs`, `test` and
-  `build` titles do not change the image and are left out;
+  `build` titles do not change the image and are left out. A pull request that a line written by
+  hand under `[Unreleased]` already names, as `(#N)` or `(#M, #N)`, is not added again;
 - on its output, the commits it could not record (a rebase merge, a direct commit), for a line to
   be written by hand.
 
@@ -79,6 +80,9 @@ In its `Makefile`, before `include .github/release.mk`:
 | nginx-s3-gateway | `main` | | | |
 | restic-backup | `main` | | | `CHANGELOG_DEP_NAMES` |
 | prometheus-s3-exporter | `main` | | | `CHANGELOG_DEPS_TITLES = keep` (its dependencies are Python packages) |
+| openshift-resources-ems-publisher | `main` | | | `CHANGELOG_DEPS_TITLES = keep` (Python packages) |
+| statuscake-manager | `main` | | | `CHANGELOG_DEPS_TITLES = keep` (Python packages) |
+| prometheus-carto-exporter | `main` | | | `CHANGELOG_DEPS_TITLES = keep` (Python packages) |
 
 ## Changing a shared file
 
