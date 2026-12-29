@@ -37,13 +37,14 @@ TAG_RE        := ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$$
 RELEASE_MAJOR  = $(firstword $(subst ., ,$(VERSION)))
 
 # Shell snippets. TAGS lists the release tags; LINE_TAGS those of VERSION's major line, or every
-# tag when that line has none yet; PREV_TAG prints the tag just below VERSION in its line, so the
-# notes of an older line's release (8.4.x after 8.5.x, 6.x after 7.x) start from that line;
-# HIGHEST prints the highest of the tags and VERSION; IS_LATEST says whether VERSION is it. Left
-# to GitHub, creating or re-publishing a release marks it Latest whatever its version: the 8.4.27
-# retag of 2026-11-16 took Latest from 8.5.12.
+# tag when VERSION is the first of its line (its own tag, once created, does not count); PREV_TAG
+# prints the tag just below VERSION in its line, so the notes of an older line's release (8.4.x
+# after 8.5.x, 6.x after 7.x) start from that line; HIGHEST prints the highest of the tags and
+# VERSION; IS_LATEST says whether VERSION is it. Left to GitHub, creating or re-publishing a
+# release marks it Latest whatever its version: the 8.4.27 retag of 2026-11-16 took Latest from
+# 8.5.12.
 TAGS      = git tag --list | grep -E '$(TAG_RE)'
-LINE_TAGS = { t=$$($(TAGS)); l=$$(printf '%s\n' "$$t" | grep -E '^$(RELEASE_MAJOR)\.' || true); printf '%s\n' "$${l:-$$t}"; }
+LINE_TAGS = { t=$$($(TAGS) | grep -vxF '$(VERSION)'); l=$$(printf '%s\n' "$$t" | grep -E '^$(RELEASE_MAJOR)\.' || true); printf '%s\n' "$${l:-$$t}"; }
 PREV_TAG  = ($(LINE_TAGS); echo $(VERSION)) | sort -V | uniq | awk -v v=$(VERSION) '$$0==v{print p; exit} {p=$$0}'
 HIGHEST   = ($(TAGS); echo $(VERSION)) | sort -V | tail -n1
 IS_LATEST = [ "$$( $(HIGHEST) )" = "$(VERSION)" ] && echo true || echo false
