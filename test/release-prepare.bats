@@ -187,3 +187,29 @@ section() {
   refute_output --partial 'snapshot'
   refute_output --partial 'update restic to v0.20.0 (#8)'
 }
+
+@test "a pull request already described by hand is not added again, wherever its line is" {
+  # Under the heading the title goes to, under a later one, and in a line for two.
+  printf '# Changelog\n\n## [Unreleased]\n\n### Added\n\n- By hand (#2).\n- Both by hand (#4, #5).\n\n### Security\n\n- Also by hand (#3).\n\n## [1.0.0]\n\nFirst (#6).\n' >CHANGELOG.md
+  git commit -qam "docs: changelog (#7)"
+  squash "feat: two (#2)"
+  squash "fix: three (#3)"
+  squash "feat: four (#4)"
+  squash "fix: five (#5)"
+  squash "feat: six, only in an older section (#6)"
+  squash "feat: twenty (#20)"
+
+  run bash .github/release-prepare.sh 1.1.0
+  assert_success
+  assert_line 'already there: #2'
+  refute_line --partial 'added: - two'
+  run section 1.1.0
+  assert_line '- By hand (#2).'
+  assert_line '- six, only in an older section (#6).'
+  assert_line '- twenty (#20).'
+  refute_line '- two (#2).'
+  refute_line '- three (#3).'
+  refute_line '- four (#4).'
+  refute_line '- five (#5).'
+  refute_line '### Fixed'
+}
