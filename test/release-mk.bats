@@ -206,3 +206,18 @@ bump() {
   assert_failure
   assert_output --partial "1.0.2 is released from 1.x (on main)"
 }
+
+@test "the first release of a new major line: notes from the last tag of the line before" {
+  bump 2.0.0 30
+  run make -s release-prepare VERSION=2.0.0
+  assert_success
+  run make -s release VERSION=2.0.0
+  assert_success
+  run cat "${GH_LOG}"
+  assert_output --partial 'release create 2.0.0 --repo example/app --generate-notes --latest=true --notes-start-tag 1.0.0'
+
+  # The tag exists now: a refresh finds the same start.
+  run make -s release-refresh VERSION=2.0.0
+  assert_success
+  assert_output --partial 'notes regenerated from 1.0.0'
+}
