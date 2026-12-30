@@ -408,6 +408,8 @@ php_metrics() {
   assert_line "php_opcache_enabled 1"
   assert_line "php_apcu_enabled 1"
   assert_line --regexp '^php_opcache_max_cached_keys [0-9]+$'
+  # A child image declares its application; this image has none to report.
+  refute_line --partial "app_info"
 
   # Every sample is a name, optional labels and a number: what a scraper parses.
   run bash -c "grep -vE '^# (HELP|TYPE) ' <<<\"\${output}\" | grep -vE '^[a-z_]+(\{[^}]*\})? -?[0-9.eE+-]+$'"
@@ -434,6 +436,31 @@ php_metrics() {
   # index.php and the metrics script itself: both are counted, so the two pools
   # share one cache.
   assert_line --regexp '^php_opcache_cached_scripts ([2-9]|[1-9][0-9]+)$'
+}
+
+# The file is written by a child image's build. Whatever it holds, the page answers and
+# stays readable by a scraper.
+@test "[$TEST_FILE] /php-metrics reports the application of app-info.json, and only a valid one" {
+  local -r name="${BATS_WEB_CONTAINER}-appinfo"
+  local -r file="${BATS_TEST_TMPDIR}/app-info.json"
+  local monitoring content
+
+  echo '{"name":"my \"app\"","version":"11.4.15"}' >"${file}"
+  chmod 644 "${file}"
+  web_container_start "${name}" --volume "${file}:/usr/local/lib/base-php/app-info.json:ro" >/dev/null
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  run php_metrics "${monitoring}"
+  assert_success
+  assert_line 'app_info{name="my \"app\"",version="11.4.15"} 1'
+
+  for content in '' 'not json' '"text"' '{"name":"app","version":11}'; do
+    echo "${content}" >"${file}"
+    run php_metrics "${monitoring}"
+    assert_success
+    assert_line "php_opcache_enabled 1"
+    refute_line --partial "app_info"
+  done
 }
 
 # The reason for a pool of its own: a saturated application pool is when the
@@ -1212,6 +1239,7 @@ leaked="
   assert_output "200"
   run php_metrics "${monitoring}"
   assert_line 'php_fpm_pool_up{pool="child"} 1'
+  assert_line 'app_info{name="child",version="1.2.3"} 1'
 
   # The labels that say which base a child was built on are inherited.
   label='{{index .Config.Labels "be.smals.webtech.base.version"}}'

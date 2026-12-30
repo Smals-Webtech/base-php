@@ -49,6 +49,19 @@ header('Cache-Control: no-store');
 
 $metric('php_info', 'gauge', 'PHP version, always 1.', 1, ['version' => PHP_VERSION]);
 
+// The application and its version, when the child image's build wrote them: see
+// docs/child-images.md. No file, or one that does not hold both, exposes nothing.
+$app = json_decode((string) @file_get_contents(__DIR__ . '/app-info.json'), true);
+if (is_string($app['name'] ?? null) && is_string($app['version'] ?? null)) {
+    $metric(
+        'app_info',
+        'gauge',
+        'Application and its version, always 1.',
+        1,
+        ['name' => $app['name'], 'version' => $app['version']],
+    );
+}
+
 // OPcache. opcache_get_status() returns false when OPcache is off, and also when
 // opcache.restrict_api keeps this script out: both read as "not enabled".
 $status = function_exists('opcache_get_status') ? @opcache_get_status(false) : false;
