@@ -81,6 +81,7 @@ Usage and the configured limits sit side by side, so every ratio below is one di
 
 | Metric | Meaning |
 | --- | --- |
+| `php_info{version}`, `app_info{name,version}` | Always 1. The PHP version, and the application's when the [child image declares it](child-images.md#reporting-your-applications-version). |
 | `php_opcache_enabled` | 1 when OPcache is on and readable. 0 also when `opcache.restrict_api` keeps the script out. |
 | `php_opcache_cache_full` | 1 when the cache is full: **new scripts are no longer cached**, they are compiled on every request. |
 | `php_opcache_memory_{size,used,free,wasted}_bytes` | The shared memory (`opcache.memory_consumption`) and its use. Used counts the whole interned strings buffer from the start, whatever it holds. Wasted is held by outdated scripts until the next restart. |
