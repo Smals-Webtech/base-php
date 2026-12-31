@@ -77,7 +77,13 @@ RedirectMatch 404 "/\.(?!well-known)"
     Require all denied
 </FilesMatch>
 
+{{- if .Env.APACHE_EXTRA_ERROR_LOG_PATH }}
+# Apache writes its errors to one place only. tee writes them to the file and to its
+# own output, which is the container's. A vhost without an ErrorLog uses this one.
+ErrorLog "|/usr/bin/tee -a {{ .Env.APACHE_EXTRA_ERROR_LOG_PATH }}"
+{{- else }}
 ErrorLog /dev/stderr
+{{- end }}
 
 LogLevel warn
 
@@ -86,6 +92,19 @@ LogLevel warn
     LogFormat "{{.Env.APACHE_LOG_FORMAT_COMMON}}" common
 
     CustomLog /dev/stdout combined
+
+    # logfmt, for a collector such as Alloy. The query strings are left out: they carry
+    # tokens and personal data. "port" is the client's, as in the error log, which ties
+    # a request to its error. The fields a client chooses come last: Apache writes a
+    # non-ASCII byte as \xHH, where some logfmt parsers give up on the line.
+    SetEnvIf Referer "^([^?]*)" log_referer=$1
+    LogFormat "ts=%{%Y-%m-%dT%H:%M:%S%z}t status=%>s dur_us=%D bytes=%B method=%m client=%a port=%{remote}p uri=\"%U\" host=\"%{Host}i\" xff=\"%{X-Forwarded-For}i\" referer=\"%{log_referer}e\" ua=\"%{User-Agent}i\"" logfmt_extended
+{{- if .Env.APACHE_EXTRA_ACCESS_LOG_PATH }}
+
+    # GlobalLog, not CustomLog: it also covers a vhost that sets its own CustomLog.
+    # The monitoring vhost opts out (00-monitoring.conf).
+    GlobalLog {{ .Env.APACHE_EXTRA_ACCESS_LOG_PATH }} logfmt_extended env=!no_extra_log
+{{- end }}
 </IfModule>
 
 <IfModule headers_module>
