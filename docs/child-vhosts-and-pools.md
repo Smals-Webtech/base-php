@@ -74,6 +74,8 @@ when it rejects a request unless the vhost sets `limit_req_status 429;`. The ima
 Set at nginx's `http` level, inherited by every server block unless it sets its own value:
 
 - access log and its format (`NGINX_DEFAULT_ACCESS_LOG_*`), `server_tokens off`;
+- the [extra log files](../README.md#extra-log-files). In an Apache vhost, leave out `ErrorLog`
+  to have its errors there too;
 - real client IP (`NGINX_REAL_IP_*`), when enabled;
 - request limits and buffers: `client_max_body_size`, `large_client_header_buffers`,
   `fastcgi_buffer_size`, `fastcgi_buffers`;
