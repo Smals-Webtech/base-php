@@ -948,6 +948,37 @@ TMPL
   assert_line --regexp "error\\].*(${denied})"
 }
 
+# One id per request, in the web server's log and in PHP's. A proxy in front may set it; a
+# visitor may too, so a value that could forge a log line is replaced.
+@test "[$TEST_FILE] One id follows a request through the logs" {
+  local -r name="${BATS_WEB_CONTAINER}-rid" log=/app/var/log/web_access.log script="${BATS_TEST_TMPDIR}/rid.php"
+  local port created
+
+  printf '<?php echo $_SERVER["HTTP_X_REQUEST_ID"] ?? "none";' >"${script}"
+  chmod 0644 "${script}"
+  port="$(web_container_start "${name}" --volume "${script}:/var/www/html/rid.php:ro" \
+    --env NGINX_EXTRA_ACCESS_LOG_PATH="${log}" --env APACHE_EXTRA_ACCESS_LOG_PATH="${log}" \
+    --env PHP_FPM_ACCESS_FORMAT='php rid=%{HTTP_X_REQUEST_ID}e status=%s')"
+
+  created="$(curl --silent --max-time 20 "http://127.0.0.1:${port}/rid.php")"
+  [[ "${created}" =~ ^[A-Za-z0-9_-]{20,}$ ]]
+  run curl --silent --max-time 20 -H 'X-Request-Id: from-varnish-1' "http://127.0.0.1:${port}/rid.php"
+  assert_output from-varnish-1
+  run curl --silent --max-time 20 -H 'X-Request-Id: forged" status=200' "http://127.0.0.1:${port}/rid.php"
+  assert_output --regexp '^[A-Za-z0-9_-]{20,}$'
+  refute_output "${created}"
+
+  sleep 1
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" cat "${log}"
+  assert_line --partial " rid=${created} status=200 "
+  assert_line --partial " rid=from-varnish-1 status=200 "
+  refute_output --partial forged
+
+  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  assert_line "php rid=${created} status=200"
+  assert_line "php rid=from-varnish-1 status=200"
+}
+
 @test "[$TEST_FILE] No log file is written unless asked for" {
   run ${BATS_CONTAINER_ENGINE} exec "${BATS_WEB_CONTAINER}" sh -c 'ls /app/var/log | grep -E "access|error"'
   refute_output
