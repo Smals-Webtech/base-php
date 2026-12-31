@@ -374,6 +374,23 @@ With `APACHE_EXTRA_ERROR_LOG_PATH`, Apache's errors reach the container's stdout
 If the volume fills up in spite of the rotation (see [Sizing the volume](#sizing-the-volume)), that file stops
 until the container restarts; the container's output goes on.
 
+### Request ID
+
+Every request has one ID, `rid` in the `logfmt_extended` format, to find its lines in every log. nginx or
+Apache creates it, unless a proxy in front, such as Varnish, already sent one in `X-Request-Id`: 8 to 128
+letters, digits or `.`, `_`, `:`, `-`. Anything else is replaced.
+
+PHP receives it as `$_SERVER['HTTP_X_REQUEST_ID']`, for the application's own logs. To have it in the access
+log of PHP-FPM, set a format with it, for example:
+
+```yaml
+PHP_FPM_ACCESS_FORMAT: 'rid=%{HTTP_X_REQUEST_ID}e status=%s dur_s=%{seconds}d mem_kb=%{kilo}M'
+```
+
+Write a quote as `\"` in this variable: PHP-FPM drops a plain one.
+
+The ID is not sent back to the browser: a cache would store it and give it to several visitors.
+
 ### Adding a stanza of your own
 
 `logrotate.conf` is an `include /opt/etc/logrotate.d`, and every `.tmpl` in
