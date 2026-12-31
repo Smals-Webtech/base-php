@@ -19,6 +19,7 @@ LoadModule log_config_module modules/mod_log_config.so
 LoadModule env_module modules/mod_env.so
 LoadModule headers_module modules/mod_headers.so
 LoadModule setenvif_module modules/mod_setenvif.so
+LoadModule unique_id_module modules/mod_unique_id.so
 LoadModule version_module modules/mod_version.so
 LoadModule unixd_module modules/mod_unixd.so
 LoadModule status_module modules/mod_status.so
@@ -98,7 +99,7 @@ LogLevel warn
     # a request to its error. The fields a client chooses come last: Apache writes a
     # non-ASCII byte as \xHH, where some logfmt parsers give up on the line.
     SetEnvIf Referer "^([^?]*)" log_referer=$1
-    LogFormat "ts=%{%Y-%m-%dT%H:%M:%S%z}t status=%>s dur_us=%D bytes=%B method=%m client=%a port=%{remote}p uri=\"%U\" host=\"%{Host}i\" xff=\"%{X-Forwarded-For}i\" referer=\"%{log_referer}e\" ua=\"%{User-Agent}i\"" logfmt_extended
+    LogFormat "ts=%{%Y-%m-%dT%H:%M:%S%z}t rid=%{log_request_id}e status=%>s dur_us=%D bytes=%B method=%m client=%a port=%{remote}p uri=\"%U\" host=\"%{Host}i\" xff=\"%{X-Forwarded-For}i\" referer=\"%{log_referer}e\" ua=\"%{User-Agent}i\"" logfmt_extended
 {{- if .Env.APACHE_EXTRA_ACCESS_LOG_PATH }}
 
     # GlobalLog, not CustomLog: it also covers a vhost that sets its own CustomLog.
@@ -107,8 +108,15 @@ LogLevel warn
 {{- end }}
 </IfModule>
 
+# One id per request, to find its lines in every log. A proxy in front may have set it;
+# anything unexpected is replaced, since a visitor can send the header too. Written back
+# to the request, it reaches PHP.
+SetEnvIf UNIQUE_ID "^(.+)$" log_request_id=$1
+SetEnvIf X-Request-Id "^([A-Za-z0-9._:-]{8,128})$" log_request_id=$1
+
 <IfModule headers_module>
     RequestHeader unset Proxy early
+    RequestHeader set X-Request-Id "%{log_request_id}e"
 </IfModule>
 
 <IfModule mime_module>
