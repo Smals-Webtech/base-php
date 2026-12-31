@@ -24,7 +24,11 @@
     # /server-info is gone with them: mod_info is not loaded, so it only ever
     # answered 404 while suggesting an endpoint existed.
 
+    # Without an ErrorLog of its own, this vhost uses the server's, which also writes
+    # APACHE_EXTRA_ERROR_LOG_PATH.
+{{- if or (eq .Env.APACHE_EXTRA_ERROR_LOG_PATH "") (ne .Env.APACHE_DEFAULT_VHOST_ERROR_LOG_TARGET "/dev/stderr") }}
     ErrorLog {{.Env.APACHE_DEFAULT_VHOST_ERROR_LOG_TARGET}}
+{{- end }}
     CustomLog {{.Env.APACHE_DEFAULT_VHOST_CUSTOM_LOG_TARGET}} combined
 
 </VirtualHost>

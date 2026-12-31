@@ -893,6 +893,66 @@ count_429() {
   assert_line --regexp "^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3} .*${marker}"
 }
 
+# The logs a sidecar reads, next to the container's output. The vhost is a child image's:
+# under Apache it sets its own CustomLog, and is covered all the same. A query string can
+# hold a token, so none reaches the access file.
+@test "[$TEST_FILE] The extra logs are written next to the container's output" {
+  local -r name="${BATS_WEB_CONTAINER}-extralog" log=/app/var/log/web
+  local -r vhost="${BATS_TEST_TMPDIR}/child.conf.tmpl" denied='forbidden by rule|client denied'
+  local dir=nginx port monitoring
+
+  if [ "${BATS_VARIANT}" = apache ]; then
+    dir=apache2
+    cat >"${vhost}" <<'TMPL'
+<VirtualHost *:{{ .Env.APACHE_LISTEN }}>
+    ServerName child.test
+    DocumentRoot /app/var/www/html
+    CustomLog /dev/stdout common
+    <Location /denied>
+        Require all denied
+    </Location>
+</VirtualHost>
+TMPL
+  else
+    printf 'server { listen 9000; server_name child.test; location /denied { deny all; } }\n' >"${vhost}"
+  fi
+  chmod 0644 "${vhost}"
+
+  port="$(web_container_start "${name}" --read-only --user 12345:0 \
+    --tmpfs /opt/etc --tmpfs /opt/sbin:rw,exec --tmpfs /app/var --tmpfs /app/tmp \
+    --env NGINX_EXTRA_ACCESS_LOG_PATH="${log}_access.log" --env NGINX_EXTRA_ERROR_LOG_PATH="${log}_error.log" \
+    --env APACHE_EXTRA_ACCESS_LOG_PATH="${log}_access.log" --env APACHE_EXTRA_ERROR_LOG_PATH="${log}_error.log" \
+    --volume "${vhost}:/opt/config/${dir}/sites-enabled/child.conf.tmpl:ro")"
+  monitoring="$(${BATS_CONTAINER_ENGINE} port "${name}" 9090/tcp | head -1 | sed 's/.*://')"
+
+  curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:${monitoring}/php-metrics"
+  curl --silent --output /dev/null --max-time 20 "http://127.0.0.1:${port}/index.php"
+  run curl --silent --output /dev/null --write-out '%{http_code}' --max-time 20 -H 'Host: child.test' \
+    -A 'say "x"' -e 'http://from.test/p?token=SECRET1' "http://127.0.0.1:${port}/denied/it?token=SECRET2"
+  assert_output 403
+
+  # Apache logs a request once its response is sent.
+  sleep 1
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" cat "${log}_access.log"
+  assert_line --regexp '^ts=[^ ]+ .*status=200 dur_u?s=[0-9.]+ bytes=[0-9]+ method=GET .*uri="/index.php" '
+  assert_line --regexp 'status=403 .*uri="/denied/it" .*referer="http://from.test/p" ua="say \\"x\\""$'
+  assert_line --partial 'host="child.test"'
+  refute_output --partial SECRET
+  refute_output --partial php-metrics
+
+  run ${BATS_CONTAINER_ENGINE} exec "${name}" grep -cE "${denied}" "${log}_error.log"
+  assert_output 1
+
+  run ${BATS_CONTAINER_ENGINE} logs "${name}"
+  assert_output --partial 'GET /denied/it?token=SECRET2 HTTP/1.1" 403'
+  assert_line --regexp "error\\].*(${denied})"
+}
+
+@test "[$TEST_FILE] No log file is written unless asked for" {
+  run ${BATS_CONTAINER_ENGINE} exec "${BATS_WEB_CONTAINER}" sh -c 'ls /app/var/log | grep -E "access|error"'
+  refute_output
+}
+
 # The TICK_60 subscriber echoed the event header and the payload on every tick,
 # and the listener's stdout -- which is the protocol channel, not a log stream --
 # was captured too, so a RESULT line joined them. Two lines a minute, forever,
