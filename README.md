@@ -335,6 +335,45 @@ If you need genuinely different policies per file, keep their paths disjoint fro
 | `LOGROTATE_DEFAULT_RETENTION` | "5"                                | Number of rotated files to keep (`logrotate` `rotate` directive).                                       |
 | `LOGROTATE_DEFAULT_OPTIONS`   | "compress;copytruncate;missingok;notifempty" | `logrotate` directives applied to the stanza, separated by `;`. A directive keeps its argument: `maxage 7`, `olddir /app/var/log/old`. Keep `copytruncate` on a read-only root filesystem. The rendered stanza is validated at startup and the container refuses to boot if it is malformed. |
 
+### Extra log files
+
+The web server can write a second copy of its logs to files, for a sidecar that ships them, while the
+container's output stays as it is:
+
+```yaml
+# nginx variants
+NGINX_EXTRA_ACCESS_LOG_PATH: /app/var/log/nginx_access.log
+NGINX_EXTRA_ERROR_LOG_PATH: /app/var/log/nginx_error.log
+# apache variants
+APACHE_EXTRA_ACCESS_LOG_PATH: /app/var/log/apache_access.log
+APACHE_EXTRA_ERROR_LOG_PATH: /app/var/log/apache_error.log
+```
+
+Empty, the default, writes no file. In `/app/var/log` the files are rotated by the policy above.
+
+The access log is in the `logfmt_extended` format, one `key=value` line per request:
+
+- `uri` and `referer` come without their query string, which can hold tokens. A token in the path itself
+  is still there.
+- The duration is `dur_s`, in seconds, for nginx and `dur_us`, in microseconds, for Apache, which has no
+  decimal seconds.
+- Requests to the monitoring port are left out.
+
+A vhost that sets its own logs behaves differently in each server:
+
+| | nginx | Apache |
+|---|---|---|
+| Its own access log | Not in the extra file | In the extra file as well |
+| Its own error log | Not in the extra file | Not in the extra file |
+
+PHP errors are only in the container's output by default. With `PHP_FASTCGI_LOGGING=On`, PHP gives them to the
+web server too, so they are in the extra error file, with the request that caused them. nginx cuts a line at
+2 KB. The container's output then has them twice.
+
+With `APACHE_EXTRA_ERROR_LOG_PATH`, Apache's errors reach the container's stdout instead of its stderr.
+If the volume fills up in spite of the rotation (see [Sizing the volume](#sizing-the-volume)), that file stops
+until the container restarts; the container's output goes on.
+
 ### Adding a stanza of your own
 
 `logrotate.conf` is an `include /opt/etc/logrotate.d`, and every `.tmpl` in
@@ -511,6 +550,8 @@ Apache is only active in the `apache-prd` and `apache-dev` variants. The flag be
 | `APACHE_SERVER_SIGNATURE`                     | `On`                                                           | `On`                                                           | [Link](https://httpd.apache.org/docs/2.4/mod/mpm_common.html#serversignature)        |
 | `APACHE_LOG_FORMAT_COMBINED`                  | `%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\"` | `%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\"` | [Link](https://httpd.apache.org/docs/2.4/mod/mod_log_config.html)                    |
 | `APACHE_LOG_FORMAT_COMMON`                    | `%h %l %u %t \"%r\" %>s %b`                                    | `%h %l %u %t \"%r\" %>s %b`                                    | [Link](https://httpd.apache.org/docs/2.4/mod/mod_log_config.html)                    |
+| `APACHE_EXTRA_ACCESS_LOG_PATH`                | _(empty)_                                                      | _(empty)_                                                      | Second access log, see [Extra log files](#extra-log-files)                           |
+| `APACHE_EXTRA_ERROR_LOG_PATH`                 | _(empty)_                                                      | _(empty)_                                                      | Second error log, see [Extra log files](#extra-log-files)                            |
 | `APACHE_DAEMON_LOG`                           | `info`                                                         | `info`                                                         | [Link](https://httpd.apache.org/docs/2.4/en/mod/core.html#loglevel)                  |
 | `APACHE_TIMEOUT`                              | `60`                                                           | `60`                                                           | [Link](https://httpd.apache.org/docs/2.4/en/mod/core.html#timeout)                   |
 | `APACHE_KEEP_ALIVE`                           | `On`                                                           | `On`                                                           | [Link](https://httpd.apache.org/docs/2.4/en/mod/core.html#keepalive)                 |
@@ -544,9 +585,11 @@ Nginx is only active in the `nginx-prd` and `nginx-dev` variants. It acts as a r
 | Environment Variable | Default | Description |
 |----------------------|---------|-------------|
 | `NGINX_DEFAULT_ACCESS_LOG_PATH` | `/dev/stdout` | Access log destination. |
-| `NGINX_DEFAULT_ACCESS_LOG_FORMAT_NAME` | `combined_extended` | Log format name. Available: `main`, `main_timed`, `combined_extended`, `json_extended`, `ecs_json`. |
+| `NGINX_DEFAULT_ACCESS_LOG_FORMAT_NAME` | `combined_extended` | Log format name. Available: `main`, `main_timed`, `combined_extended`, `json_extended`, `ecs_json`, `logfmt_extended`. |
 | `NGINX_DEFAULT_ERROR_LOG_PATH` | `/dev/stdout` | Error log destination. |
 | `NGINX_DEFAULT_ERROR_LOG_LEVEL` | `warn` | Error log level (`debug`, `info`, `notice`, `warn`, `error`, `crit`). |
+| `NGINX_EXTRA_ACCESS_LOG_PATH` | _(empty)_ | Second access log, see [Extra log files](#extra-log-files). |
+| `NGINX_EXTRA_ERROR_LOG_PATH` | _(empty)_ | Second error log, at the same level. |
 
 ### Performance & Timeouts
 

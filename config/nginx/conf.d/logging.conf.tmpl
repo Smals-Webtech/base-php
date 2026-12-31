@@ -64,5 +64,37 @@ log_format ecs_json escape=json '{'
                                 '"trace.id":"$request_id"'
                                 '}';
 
+# logfmt, for a collector such as Alloy. The query strings are left out: they carry
+# tokens and personal data. escape=json, because logfmt parsers reject the \xHH of the
+# default escaping and lose the rest of the line.
+map $request_uri $log_uri {
+    default                       $request_uri;
+    "~^(?<log_uri_path>[^?]*)\?"  $log_uri_path;
+}
+
+map $http_referer $log_referer {
+    default                           $http_referer;
+    "~^(?<log_referer_path>[^?]*)\?"  $log_referer_path;
+}
+
+log_format logfmt_extended escape=json 'ts=$time_iso8601 '
+                                       'rid=$request_id '
+                                       'status=$status '
+                                       'dur_s=$request_time '
+                                       'bytes=$body_bytes_sent '
+                                       'method=$request_method '
+                                       'host="$host" '
+                                       'uri="$log_uri" '
+                                       'client=$remote_addr '
+                                       'xff="$http_x_forwarded_for" '
+                                       'referer="$log_referer" '
+                                       'ua="$http_user_agent"';
+
 access_log {{ .Env.NGINX_DEFAULT_ACCESS_LOG_PATH }} {{ .Env.NGINX_DEFAULT_ACCESS_LOG_FORMAT_NAME }};
 error_log  {{ .Env.NGINX_DEFAULT_ERROR_LOG_PATH }} {{ .Env.NGINX_DEFAULT_ERROR_LOG_LEVEL }};
+{{- if .Env.NGINX_EXTRA_ACCESS_LOG_PATH }}
+access_log {{ .Env.NGINX_EXTRA_ACCESS_LOG_PATH }} logfmt_extended;
+{{- end }}
+{{- if .Env.NGINX_EXTRA_ERROR_LOG_PATH }}
+error_log  {{ .Env.NGINX_EXTRA_ERROR_LOG_PATH }} {{ .Env.NGINX_DEFAULT_ERROR_LOG_LEVEL }};
+{{- end }}

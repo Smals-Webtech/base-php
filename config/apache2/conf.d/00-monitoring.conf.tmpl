@@ -75,7 +75,14 @@
     </Location>
     </IfModule>
 
+    # Scrapes stay out of APACHE_EXTRA_ACCESS_LOG_PATH. Set here rather than tested
+    # from the port there: SERVER_PORT can come from the Host header.
+    SetEnvIf Request_URI "^" no_extra_log
+
+    # See 00-vhost.conf.
+{{- if or (eq .Env.APACHE_EXTRA_ERROR_LOG_PATH "") (ne .Env.APACHE_DEFAULT_VHOST_ERROR_LOG_TARGET "/dev/stderr") }}
     ErrorLog {{ .Env.APACHE_DEFAULT_VHOST_ERROR_LOG_TARGET }}
+{{- end }}
     CustomLog {{ .Env.APACHE_DEFAULT_VHOST_CUSTOM_LOG_TARGET }} combined
 
 </VirtualHost>
