@@ -65,6 +65,19 @@ Anything that must hold on every start belongs in a boot hook. A late hook is sk
 then run `update-ini-directives`, so their directives become settable through `PHP_*` variables like
 the image's own. See [Adding custom extensions](../README.md#adding-custom-extensions-from-a-child-image).
 
+## Reporting your application's version
+
+`/php-metrics` reports the PHP version as `php_info`. Write a small JSON file in your Dockerfile and it
+reports your application too, as `app_info{name="myapp",version="1.2.3"} 1`:
+
+```dockerfile
+RUN php -r 'echo json_encode(["name" => "myapp", "version" => "1.2.3"]);' \
+  >/usr/local/lib/base-php/app-info.json
+```
+
+Run it as root, before `USER 1001`, and read the version from the application's own code, so that it cannot
+drift. Both values must be strings. Without the file, or with one that is not valid, there is no `app_info`.
+
 ## What to leave alone
 
 - **Do not mount a file into `/opt/etc`.** It is the output of the rendering. To mount a single file,

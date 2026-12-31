@@ -13,6 +13,9 @@ ENV PHP_EXT_INSTALL_CUSTOM="dba"
 RUN install-php-extensions ${PHP_EXT_INSTALL_CUSTOM} \
  && update-ini-directives
 
+# The version of the application, for /php-metrics.
+RUN php -r 'echo json_encode(["name" => "child", "version" => "1.2.3"]);' >/usr/local/lib/base-php/app-info.json
+
 COPY --chown=root:0 rootfs/ /
 
 USER 1001
